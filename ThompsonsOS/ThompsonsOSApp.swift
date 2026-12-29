@@ -35,8 +35,27 @@ struct DesktopView: View {
     @State private var wifiEnabled = true
     @State private var bluetoothEnabled = true
     @State private var focusEnabled = false
+    @State private var isWindowMaximized = true
+    @AppStorage("thompsonsAppOrder") private var savedAppOrder = ""
     private let apps = ["Files", "Browser", "YouTube", "Flixed", "Gallery", "Settings", "Terminal", "About"]
-    private let wallpapers = ["Aurora Peaks", "Deep Space", "Sakura Garden", "Emerald Coast", "Golden Dunes", "Glacier Blue"]
+    private let wallpapers = ["Aurora Peaks", "Deep Space", "Sakura Garden", "Emerald Coast", "Golden Dunes", "Glacier Blue", "Midnight City", "Autumn Forest", "Crimson Nebula", "Moonlit Lake"]
+    private var orderedApps: [String] {
+        let saved = savedAppOrder.split(separator: "|").map(String.init).filter { apps.contains($0) }
+        return saved + apps.filter { !saved.contains($0) }
+    }
+    private func moveApp(_ source: String, before destination: String) {
+        guard source != destination else { return }
+        var order = orderedApps
+        order.removeAll { $0 == source }
+        guard let index = order.firstIndex(of: destination) else { return }
+        order.insert(source, at: index)
+        savedAppOrder = order.joined(separator: "|")
+    }
+    private func closeApp() {
+        if reduceMotion { selectedApp = nil }
+        else { withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { selectedApp = nil } }
+        isWindowMaximized = true
+    }
     private let themes = ["Aurora Glass", "Obsidian", "Ocean Luxe", "Sakura Bloom", "Emerald Isle", "Solar Flare", "Arctic Glow", "Cyber Neon", "Royal Amethyst", "Desert Dusk", "Graphite Pro", "Rose Gold"]
 
     private var themeAccent: Color {
@@ -71,6 +90,10 @@ struct DesktopView: View {
         case "Emerald Coast": return [Color(red: 0.01, green: 0.16, blue: 0.15), Color(red: 0.02, green: 0.42, blue: 0.36), Color(red: 0.01, green: 0.07, blue: 0.10)]
         case "Golden Dunes": return [Color(red: 0.24, green: 0.09, blue: 0.05), Color(red: 0.68, green: 0.32, blue: 0.12), Color(red: 0.12, green: 0.04, blue: 0.04)]
         case "Glacier Blue": return [Color(red: 0.03, green: 0.12, blue: 0.24), Color(red: 0.10, green: 0.42, blue: 0.58), Color(red: 0.02, green: 0.06, blue: 0.16)]
+        case "Midnight City": return [Color(red: 0.015, green: 0.025, blue: 0.10), Color(red: 0.10, green: 0.16, blue: 0.32), Color(red: 0.025, green: 0.035, blue: 0.12)]
+        case "Autumn Forest": return [Color(red: 0.16, green: 0.055, blue: 0.025), Color(red: 0.48, green: 0.20, blue: 0.055), Color(red: 0.08, green: 0.035, blue: 0.025)]
+        case "Crimson Nebula": return [Color(red: 0.12, green: 0.015, blue: 0.10), Color(red: 0.42, green: 0.055, blue: 0.22), Color(red: 0.055, green: 0.015, blue: 0.10)]
+        case "Moonlit Lake": return [Color(red: 0.025, green: 0.07, blue: 0.16), Color(red: 0.12, green: 0.23, blue: 0.34), Color(red: 0.015, green: 0.035, blue: 0.10)]
         default: return [Color(red: 0.04, green: 0.09, blue: 0.24), Color(red: 0.12, green: 0.32, blue: 0.48), Color(red: 0.02, green: 0.04, blue: 0.14)]
         }
     }
@@ -89,15 +112,23 @@ struct DesktopView: View {
                         Image(systemName: "circle.hexagongrid.fill")
                         Text("Thompsons OS").fontWeight(.semibold)
                         Spacer()
-                        if showClock { Text(Date.now, style: .time).monospacedDigit() }
+                        if showClock {
+                            VStack(alignment: .trailing, spacing: 2) {
+                                TimelineView(.periodic(from: .now, by: 1)) { context in
+                                    Text(context.date, style: .time).monospacedDigit()
+                                }
+                                Text(Date.now.formatted(date: .abbreviated, time: .omitted)).font(.system(size: 9, weight: .medium)).foregroundStyle(.white.opacity(0.72))
+                            }
+                        }
                         Button { showNotifications.toggle(); showQuickPanel = false } label: { Image(systemName: "bell.badge").padding(.leading, 8) }
                         Button { showQuickPanel.toggle(); showNotifications = false } label: { Image(systemName: "slider.horizontal.3").padding(.leading, 8) }
                     }
                     .font(.subheadline).padding(.horizontal, 18).padding(.vertical, 12).background(.ultraThinMaterial)
                 }
                 ForEach(apps, id: \.self) { app in
-                    AppWindow(name: app, onClose: { if selectedApp == app { selectedApp = nil } })
-                        .frame(width: geometry.size.width, height: geometry.size.height)
+                    AppWindow(name: app, isMaximized: isWindowMaximized, onMinimize: { closeApp() }, onToggleMaximize: { withAnimation(.spring(response: 0.3)) { isWindowMaximized.toggle() } }, onClose: { closeApp() })
+                        .frame(width: selectedApp == app && !isWindowMaximized ? geometry.size.width * 0.92 : geometry.size.width, height: selectedApp == app && !isWindowMaximized ? geometry.size.height * 0.84 : geometry.size.height)
+                        .clipShape(RoundedRectangle(cornerRadius: isWindowMaximized ? 0 : 22))
                         .background(Color(uiColor: .systemBackground))
                         .opacity(selectedApp == app ? 1 : 0)
                         .allowsHitTesting(selectedApp == app)
@@ -118,7 +149,7 @@ struct DesktopView: View {
             .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
             .clipped()
             .simultaneousGesture(TapGesture(count: 3).onEnded {
-                if selectedApp != nil { selectedApp = nil }
+                if selectedApp != nil { closeApp() }
             })
             .foregroundStyle(.white)
 
@@ -201,17 +232,17 @@ struct DesktopView: View {
         VStack {
             if isInnerDisplay {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: desktopLayout == "Compact" ? 14 : 26), count: desktopLayout == "Compact" ? 4 : (desktopLayout == "Spacious" ? 2 : 3)), spacing: desktopLayout == "Spacious" ? 36 : 22) {
-                    ForEach(apps, id: \.self) { app in desktopIcon(app, large: true) }
+                    ForEach(orderedApps, id: \.self) { app in desktopIcon(app, large: true) }
                 }
                 .padding(.horizontal, desktopLayout == "Spacious" ? 48 : 26).padding(.top, 28)
             } else {
                 HStack(alignment: .top, spacing: 14) {
                     VStack(spacing: 18) {
-                        ForEach(["Files", "Browser", "Gallery"], id: \.self) { app in desktopIcon(app) }
+                        ForEach(Array(orderedApps.prefix(4)), id: \.self) { app in desktopIcon(app) }
                     }
                     Spacer()
                     VStack(spacing: 18) {
-                        ForEach(["Settings", "Terminal", "About"], id: \.self) { app in desktopIcon(app) }
+                        ForEach(Array(orderedApps.suffix(4)), id: \.self) { app in desktopIcon(app) }
                     }
                 }.padding(.horizontal, 22).padding(.top, 24)
             }
@@ -250,11 +281,11 @@ struct DesktopView: View {
             }
             .buttonStyle(.plain)
             if isInnerDisplay {
-                ForEach(apps, id: \.self) { app in taskbarAppButton(app, large: true) }
+                ForEach(orderedApps, id: \.self) { app in taskbarAppButton(app, large: true) }
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 3) {
-                        ForEach(apps, id: \.self) { app in taskbarAppButton(app, large: false) }
+                        ForEach(orderedApps, id: \.self) { app in taskbarAppButton(app, large: false) }
                     }
                 }
             }
@@ -271,6 +302,7 @@ struct DesktopView: View {
         recentApps.removeAll { $0 == app }
         recentApps.insert(app, at: 0)
         selectedApp = app
+        isWindowMaximized = true
         showLauncher = false
         windowOffset = .zero
         dragStart = .zero
@@ -284,7 +316,14 @@ struct DesktopView: View {
                     .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: large ? 21 : 16))
                 Text(app).font(large ? .subheadline : .caption).shadow(color: .black.opacity(0.7), radius: 3)
             }.frame(maxWidth: .infinity)
-        }.buttonStyle(.plain)
+        }
+        .buttonStyle(.plain)
+        .draggable(app)
+        .dropDestination(for: String.self) { items, _ in
+            guard let source = items.first else { return false }
+            moveApp(source, before: app)
+            return true
+        }
     }
     private func launcherButton(_ app: String, large: Bool = false) -> some View {
         Button { open(app) } label: {
@@ -429,6 +468,9 @@ struct AppSheet: Identifiable {
 
 struct AppWindow: View {
     let name: String
+    let isMaximized: Bool
+    let onMinimize: () -> Void
+    let onToggleMaximize: () -> Void
     let onClose: () -> Void
 
     private var appSymbol: String {
@@ -458,6 +500,14 @@ struct AppWindow: View {
                         .tracking(1.2).foregroundStyle(.secondary)
                 }
                 Spacer()
+                Button(action: onMinimize) {
+                    Image(systemName: "minus").font(.system(size: 12, weight: .bold)).foregroundStyle(.primary)
+                        .frame(width: 32, height: 34).background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
+                }.buttonStyle(.plain).accessibilityLabel("Minimise \(name)")
+                Button(action: onToggleMaximize) {
+                    Image(systemName: isMaximized ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right").font(.system(size: 11, weight: .bold)).foregroundStyle(.primary)
+                        .frame(width: 32, height: 34).background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
+                }.buttonStyle(.plain).accessibilityLabel(isMaximized ? "Restore \(name)" : "Maximise \(name)")
                 Button(action: onClose) {
                     Image(systemName: "xmark")
                         .font(.system(size: 12, weight: .bold))
@@ -775,7 +825,7 @@ struct SettingsPanel: View {
                 Text("Changes the accent colour across the desktop and built-in apps.")
                     .font(.caption).foregroundStyle(.secondary)
                 Picker("Wallpaper", selection: $wallpaper) {
-                    ForEach(["Aurora Peaks", "Deep Space", "Sakura Garden", "Emerald Coast", "Golden Dunes", "Glacier Blue"], id: \.self) { Text($0).tag($0) }
+                    ForEach(["Aurora Peaks", "Deep Space", "Sakura Garden", "Emerald Coast", "Golden Dunes", "Glacier Blue", "Midnight City", "Autumn Forest", "Crimson Nebula", "Moonlit Lake"], id: \.self) { Text($0).tag($0) }
                 }
                 Text("You can also change the wallpaper from Quick settings on the desktop.").font(.caption).foregroundStyle(.secondary)
             }
