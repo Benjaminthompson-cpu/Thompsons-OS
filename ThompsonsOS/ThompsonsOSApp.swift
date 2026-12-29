@@ -70,32 +70,35 @@ struct DesktopView: View {
             let isInnerDisplay = geometry.size.width >= 520
             ZStack {
             PremiumWallpaper(name: wallpaper, colors: wallpaperColors, imageName: wallpaperImageName).ignoresSafeArea()
-            VStack(spacing: 0) {
-                if selectedApp == nil {
-                    HStack {
-                        Image(systemName: "circle.hexagongrid.fill")
-                        Text("Thompsons OS").fontWeight(.semibold)
-                        Spacer()
-                        if showClock { Text(Date.now, style: .time).monospacedDigit() }
-                        Button { showNotifications.toggle() } label: { Image(systemName: "bell.badge").padding(.leading, 8) }
-                        Button { showQuickPanel.toggle() } label: { Image(systemName: "slider.horizontal.3").padding(.leading, 8) }
-                    }
-                    .font(.subheadline).padding(.horizontal, 18).padding(.vertical, 12).background(.ultraThinMaterial)
-                }
+            Group {
+                if let app = selectedApp {
+                    AppWindow(name: app)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Color(uiColor: .systemBackground))
+                        .id(app)
+                        .ignoresSafeArea()
+                        .overlay(alignment: .bottom) {
+                            taskbar(isInnerDisplay: isInnerDisplay)
+                                .padding(.bottom, 8)
+                        }
+                } else {
+                    VStack(spacing: 0) {
+                        HStack {
+                            Image(systemName: "circle.hexagongrid.fill")
+                            Text("Thompsons OS").fontWeight(.semibold)
+                            Spacer()
+                            if showClock { Text(Date.now, style: .time).monospacedDigit() }
+                            Button { showNotifications.toggle() } label: { Image(systemName: "bell.badge").padding(.leading, 8) }
+                            Button { showQuickPanel.toggle() } label: { Image(systemName: "slider.horizontal.3").padding(.leading, 8) }
+                        }
+                        .font(.subheadline).padding(.horizontal, 18).padding(.vertical, 12).background(.ultraThinMaterial)
 
-                Group {
-                    if let app = selectedApp {
-                        AppWindow(name: app)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .background(Color(uiColor: .systemBackground))
-                            .id(app)
-                    } else {
                         desktopWorkspace(isInnerDisplay: isInnerDisplay)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                        taskbar(isInnerDisplay: isInnerDisplay)
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                taskbar(isInnerDisplay: isInnerDisplay)
             }
             .foregroundStyle(.white)
 
