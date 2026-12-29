@@ -15,6 +15,7 @@ struct ThompsonsOSApp: App {
 
 struct DesktopView: View {
     @AppStorage("thompsonsWallpaper") private var wallpaper = "Midnight"
+    @AppStorage("thompsonsTheme") private var theme = "Aurora"
     @AppStorage("thompsonsShowClock") private var showClock = true
     @AppStorage("thompsonsReduceMotion") private var reduceMotion = false
     @State private var showLauncher = false
@@ -26,6 +27,18 @@ struct DesktopView: View {
     @State private var recentApps: [String] = []
     private let apps = ["Files", "Browser", "Gallery", "Settings", "Terminal", "About"]
     private let wallpapers = ["Midnight", "Ocean", "Violet", "Sunset"]
+    private let themes = ["Aurora", "Ocean", "Sakura", "Emerald", "Sunset Gold", "Graphite"]
+
+    private var themeAccent: Color {
+        switch theme {
+        case "Ocean": return Color(red: 0.20, green: 0.72, blue: 0.95)
+        case "Sakura": return Color(red: 1.00, green: 0.48, blue: 0.68)
+        case "Emerald": return Color(red: 0.22, green: 0.82, blue: 0.58)
+        case "Sunset Gold": return Color(red: 1.00, green: 0.67, blue: 0.25)
+        case "Graphite": return Color(red: 0.72, green: 0.76, blue: 0.82)
+        default: return Color(red: 0.48, green: 0.55, blue: 1.00)
+        }
+    }
 
     private var wallpaperColors: [Color] {
         switch wallpaper {
@@ -108,6 +121,7 @@ struct DesktopView: View {
             }
             }
         }
+        .tint(themeAccent)
     }
 
     private func desktopWorkspace(isInnerDisplay: Bool) -> some View {
@@ -452,6 +466,9 @@ struct SettingsPanel: View {
     @AppStorage("thompsonsShowClock") private var showClock = true
     @AppStorage("thompsonsHaptics") private var haptics = true
     @AppStorage("thompsonsWallpaper") private var wallpaper = "Midnight"
+    @AppStorage("thompsonsTheme") private var theme = "Aurora"
+
+    private let themes = ["Aurora", "Ocean", "Sakura", "Emerald", "Sunset Gold", "Graphite"]
 
     var body: some View {
         Form {
@@ -461,6 +478,11 @@ struct SettingsPanel: View {
                 Toggle("Haptic feedback preference", isOn: $haptics)
             }
             Section("Appearance") {
+                Picker("Colour theme", selection: $theme) {
+                    ForEach(themes, id: \.self) { Text($0).tag($0) }
+                }
+                Text("Changes the accent colour across the desktop and built-in apps.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Picker("Wallpaper", selection: $wallpaper) {
                     ForEach(["Midnight", "Ocean", "Violet", "Sunset"], id: \.self) { Text($0).tag($0) }
                 }
