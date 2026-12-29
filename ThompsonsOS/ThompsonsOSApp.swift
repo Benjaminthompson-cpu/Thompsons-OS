@@ -409,6 +409,7 @@ struct DesktopView: View {
         }.buttonStyle(.plain)
     }
     private func icon(for app: String) -> String {
+        if app == "Voice Control" { return "waveform" }
         if app == "YouTube" { return "play.rectangle.fill" }
         if app == "Flixed" { return "tv.fill" }
         switch theme {
