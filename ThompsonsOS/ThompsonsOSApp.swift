@@ -116,28 +116,20 @@ struct DesktopView: View {
                 }
             }
             .foregroundStyle(.white)
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 24)
-                    .onEnded { value in
-                        let verticalTravel = value.translation.height
-                        let horizontalTravel = value.translation.width
-                        if value.startLocation.y > geometry.size.height - 100,
-                           verticalTravel < -65,
-                           abs(horizontalTravel) < 90 {
-                            selectedApp = nil
-                            showAppSwitcher = false
-                            showLauncher = false
-                            showQuickPanel = false
-                            showNotifications = false
-                        } else if selectedApp != nil,
-                                  value.startLocation.x < 28,
-                                  horizontalTravel > 85,
-                                  abs(verticalTravel) < 80,
-                                  selectedApp != "Browser" {
-                            selectedApp = nil
-                        }
+            .overlay {
+                TapNavigationGesture(
+                    onDoubleTap: {
+                        if selectedApp != nil { selectedApp = nil }
+                    },
+                    onTripleTap: {
+                        selectedApp = nil
+                        showAppSwitcher = false
+                        showLauncher = false
+                        showQuickPanel = false
+                        showNotifications = false
                     }
-            )
+                )
+            }
 
             if showQuickPanel {
                 VStack(alignment: .leading, spacing: 16) {
@@ -440,6 +432,56 @@ struct AppSheet: Identifiable {
     let name: String
     var id: String { name }
     init(_ name: String) { self.name = name }
+}
+
+struct TapNavigationGesture: UIViewRepresentable {
+    let onDoubleTap: () -> Void
+    let onTripleTap: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onDoubleTap: onDoubleTap, onTripleTap: onTripleTap)
+    }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView(frame: .zero)
+        view.backgroundColor = .clear
+        view.isUserInteractionEnabled = true
+
+        let tripleTap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTripleTap))
+        tripleTap.numberOfTapsRequired = 3
+        tripleTap.cancelsTouchesInView = false
+        tripleTap.delaysTouchesBegan = false
+        tripleTap.delaysTouchesEnded = false
+
+        let doubleTap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleDoubleTap))
+        doubleTap.numberOfTapsRequired = 2
+        doubleTap.cancelsTouchesInView = false
+        doubleTap.delaysTouchesBegan = false
+        doubleTap.delaysTouchesEnded = false
+        doubleTap.require(toFail: tripleTap)
+
+        view.addGestureRecognizer(tripleTap)
+        view.addGestureRecognizer(doubleTap)
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        context.coordinator.onDoubleTap = onDoubleTap
+        context.coordinator.onTripleTap = onTripleTap
+    }
+
+    final class Coordinator: NSObject {
+        var onDoubleTap: () -> Void
+        var onTripleTap: () -> Void
+
+        init(onDoubleTap: @escaping () -> Void, onTripleTap: @escaping () -> Void) {
+            self.onDoubleTap = onDoubleTap
+            self.onTripleTap = onTripleTap
+        }
+
+        @objc func handleDoubleTap() { onDoubleTap() }
+        @objc func handleTripleTap() { onTripleTap() }
+    }
 }
 
 struct AppWindow: View {
