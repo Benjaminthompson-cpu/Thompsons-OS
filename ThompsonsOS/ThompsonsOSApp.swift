@@ -40,21 +40,23 @@ struct DesktopView: View {
         ZStack {
             LinearGradient(colors: wallpaperColors, startPoint: .topLeading, endPoint: .bottomTrailing).ignoresSafeArea()
             VStack(spacing: 0) {
-                HStack {
-                    Image(systemName: "circle.hexagongrid.fill")
-                    Text("Thompsons OS").fontWeight(.semibold)
-                    Spacer()
-                    if showClock { Text(Date.now, style: .time).monospacedDigit() }
-                    Button { showNotifications.toggle() } label: { Image(systemName: "bell.badge").padding(.leading, 8) }
-                    Button { showQuickPanel.toggle() } label: { Image(systemName: "slider.horizontal.3").padding(.leading, 8) }
+                if selectedApp == nil {
+                    HStack {
+                        Image(systemName: "circle.hexagongrid.fill")
+                        Text("Thompsons OS").fontWeight(.semibold)
+                        Spacer()
+                        if showClock { Text(Date.now, style: .time).monospacedDigit() }
+                        Button { showNotifications.toggle() } label: { Image(systemName: "bell.badge").padding(.leading, 8) }
+                        Button { showQuickPanel.toggle() } label: { Image(systemName: "slider.horizontal.3").padding(.leading, 8) }
+                    }
+                    .font(.subheadline).padding(.horizontal, 18).padding(.vertical, 12).background(.ultraThinMaterial)
                 }
-                .font(.subheadline).padding(.horizontal, 18).padding(.vertical, 12).background(.ultraThinMaterial)
 
                 Group {
                     if let app = selectedApp {
                         AppWindow(name: app)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .background(.regularMaterial)
+                            .background(Color(uiColor: .systemBackground))
                             .id(app)
                     } else {
                         desktopWorkspace
@@ -66,7 +68,7 @@ struct DesktopView: View {
             }
             .foregroundStyle(.white)
 
-            if showQuickPanel {
+            if showQuickPanel && selectedApp == nil {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack { Text("Quick settings").font(.headline); Spacer(); Button { showQuickPanel = false } label: { Image(systemName: "xmark.circle.fill") } }
                     Toggle("Reduce animations", isOn: $reduceMotion).tint(.cyan)
@@ -92,7 +94,7 @@ struct DesktopView: View {
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
 
-            if showNotifications {
+            if showNotifications && selectedApp == nil {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack { Text("Notification centre").font(.headline); Spacer(); Button { showNotifications = false } label: { Image(systemName: "xmark.circle.fill") } }
                     Label("You're all caught up", systemImage: "checkmark.circle")
