@@ -117,14 +117,10 @@ struct DesktopView: View {
             }
             .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
             .clipped()
+            .simultaneousGesture(TapGesture(count: 2).onEnded {
+                if selectedApp != nil { selectedApp = nil }
+            })
             .foregroundStyle(.white)
-            .overlay {
-                TapNavigationGesture(
-                    onDoubleTap: {
-                        if selectedApp != nil { selectedApp = nil }
-                    }
-                )
-            }
 
             if showQuickPanel {
                 VStack(alignment: .leading, spacing: 16) {
@@ -427,43 +423,6 @@ struct AppSheet: Identifiable {
     let name: String
     var id: String { name }
     init(_ name: String) { self.name = name }
-}
-
-struct TapNavigationGesture: UIViewRepresentable {
-    let onDoubleTap: () -> Void
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(onDoubleTap: onDoubleTap)
-    }
-
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView(frame: .zero)
-        view.backgroundColor = .clear
-        view.isUserInteractionEnabled = true
-
-        let doubleTap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleDoubleTap))
-        doubleTap.numberOfTapsRequired = 2
-        doubleTap.cancelsTouchesInView = false
-        doubleTap.delaysTouchesBegan = false
-        doubleTap.delaysTouchesEnded = false
-
-        view.addGestureRecognizer(doubleTap)
-        return view
-    }
-
-    func updateUIView(_ uiView: UIView, context: Context) {
-        context.coordinator.onDoubleTap = onDoubleTap
-    }
-
-    final class Coordinator: NSObject {
-        var onDoubleTap: () -> Void
-
-        init(onDoubleTap: @escaping () -> Void) {
-            self.onDoubleTap = onDoubleTap
-        }
-
-        @objc func handleDoubleTap() { onDoubleTap() }
-    }
 }
 
 struct AppWindow: View {
