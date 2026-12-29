@@ -35,7 +35,7 @@ struct DesktopView: View {
     @State private var wifiEnabled = true
     @State private var bluetoothEnabled = true
     @State private var focusEnabled = false
-    private let apps = ["Files", "Browser", "Gallery", "Settings", "Terminal", "About"]
+    private let apps = ["Files", "Browser", "YouTube", "Gallery", "Settings", "Terminal", "About"]
     private let wallpapers = ["Aurora Peaks", "Deep Space", "Sakura Garden", "Emerald Coast", "Golden Dunes", "Glacier Blue"]
     private let themes = ["Aurora Glass", "Obsidian", "Ocean Luxe", "Sakura Bloom", "Emerald Isle", "Solar Flare", "Arctic Glow", "Cyber Neon", "Royal Amethyst", "Desert Dusk", "Graphite Pro", "Rose Gold"]
 
@@ -313,6 +313,7 @@ struct DesktopView: View {
         }.buttonStyle(.plain)
     }
     private func icon(for app: String) -> String {
+        if app == "YouTube" { return "play.rectangle.fill" }
         switch theme {
         case "Cyber Neon":
             switch app { case "Files": return "externaldrive.fill"; case "Browser": return "network"; case "Gallery": return "sparkles.rectangle.stack.fill"; case "Settings": return "slider.horizontal.3"; case "Terminal": return "chevron.left.forwardslash.chevron.right"; default: return "atom" }
@@ -433,6 +434,7 @@ struct AppWindow: View {
         switch name {
         case "Files": return "folder.fill"
         case "Browser": return "globe"
+        case "YouTube": return "play.rectangle.fill"
         case "Gallery": return "photo.on.rectangle"
         case "Settings": return "gearshape.fill"
         case "Terminal": return "terminal.fill"
@@ -475,6 +477,7 @@ struct AppWindow: View {
                     switch name {
                     case "Files": FilesPanel()
                     case "Browser": BrowserPanel()
+                    case "YouTube": YouTubePanel()
                     case "Gallery": GalleryPanel()
                     case "Settings": SettingsPanel()
                     case "Terminal": TerminalPanel()
@@ -596,7 +599,10 @@ struct WebView: UIViewRepresentable {
     let address: String
     let reloadID: UUID
     func makeUIView(context: Context) -> WKWebView {
-        let view = WKWebView()
+        let configuration = WKWebViewConfiguration()
+        configuration.allowsInlineMediaPlayback = true
+        configuration.mediaTypesRequiringUserActionForPlayback = []
+        let view = WKWebView(frame: .zero, configuration: configuration)
         view.allowsBackForwardNavigationGestures = true
         return view
     }
@@ -607,6 +613,61 @@ struct WebView: UIViewRepresentable {
     }
     func makeCoordinator() -> Coordinator { Coordinator() }
     final class Coordinator { var lastID: UUID? }
+}
+
+struct YouTubePanel: View {
+    @State private var address = "https://m.youtube.com"
+    @State private var loadedAddress = "https://m.youtube.com"
+    @State private var reloadID = UUID()
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: "play.rectangle.fill")
+                    .foregroundStyle(.red)
+                TextField("Search YouTube or enter a video link", text: $address)
+                    .textInputAutocapitalization(.never)
+                    .keyboardType(.URL)
+                    .autocorrectionDisabled()
+                    .textFieldStyle(.roundedBorder)
+                    .submitLabel(.go)
+                    .onSubmit(loadAddress)
+                Button(action: loadAddress) {
+                    Image(systemName: "arrow.go").padding(10)
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+
+            WebView(address: loadedAddress, reloadID: reloadID)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(uiColor: .systemBackground))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(uiColor: .systemBackground))
+    }
+
+    private func loadAddress() {
+        let value = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return }
+        if value.contains("youtube.com") || value.contains("youtu.be") {
+            var urlText = value
+            if !urlText.contains("://") { urlText = "https://" + urlText }
+            guard let url = URL(string: urlText),
+                  let scheme = url.scheme,
+                  ["http", "https"].contains(scheme),
+                  let host = url.host,
+                  (host == "youtube.com" || host.hasSuffix(".youtube.com") || host == "youtu.be") else { return }
+            loadedAddress = url.absoluteString
+            address = url.absoluteString
+        } else {
+            let query = value.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? value
+            loadedAddress = "https://m.youtube.com/results?search_query=" + query
+            address = value
+        }
+        reloadID = UUID()
+    }
 }
 
 struct GalleryPanel: View {
