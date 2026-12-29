@@ -35,7 +35,7 @@ struct DesktopView: View {
     @State private var wifiEnabled = true
     @State private var bluetoothEnabled = true
     @State private var focusEnabled = false
-    private let apps = ["Files", "Browser", "YouTube", "Gallery", "Settings", "Terminal", "About"]
+    private let apps = ["Files", "Browser", "YouTube", "Flixed", "Gallery", "Settings", "Terminal", "About"]
     private let wallpapers = ["Aurora Peaks", "Deep Space", "Sakura Garden", "Emerald Coast", "Golden Dunes", "Glacier Blue"]
     private let themes = ["Aurora Glass", "Obsidian", "Ocean Luxe", "Sakura Bloom", "Emerald Isle", "Solar Flare", "Arctic Glow", "Cyber Neon", "Royal Amethyst", "Desert Dusk", "Graphite Pro", "Rose Gold"]
 
@@ -314,6 +314,7 @@ struct DesktopView: View {
     }
     private func icon(for app: String) -> String {
         if app == "YouTube" { return "play.rectangle.fill" }
+        if app == "Flixed" { return "tv.fill" }
         switch theme {
         case "Cyber Neon":
             switch app { case "Files": return "externaldrive.fill"; case "Browser": return "network"; case "Gallery": return "sparkles.rectangle.stack.fill"; case "Settings": return "slider.horizontal.3"; case "Terminal": return "chevron.left.forwardslash.chevron.right"; default: return "atom" }
@@ -435,6 +436,7 @@ struct AppWindow: View {
         case "Files": return "folder.fill"
         case "Browser": return "globe"
         case "YouTube": return "play.rectangle.fill"
+        case "Flixed": return "tv.fill"
         case "Gallery": return "photo.on.rectangle"
         case "Settings": return "gearshape.fill"
         case "Terminal": return "terminal.fill"
@@ -477,6 +479,7 @@ struct AppWindow: View {
                 case "Files": FilesPanel()
                 case "Browser": BrowserPanel()
                 case "YouTube": YouTubePanel()
+                case "Flixed": FlixedPanel()
                 case "Gallery": GalleryPanel()
                 case "Settings": SettingsPanel()
                 case "Terminal": TerminalPanel()
@@ -662,6 +665,14 @@ struct YouTubePanel: View {
             address = value
         }
         reloadID = UUID()
+    }
+}
+
+struct FlixedPanel: View {
+    var body: some View {
+        WebView(address: "https://flixed.to", reloadID: UUID())
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(uiColor: .systemBackground))
     }
 }
 
