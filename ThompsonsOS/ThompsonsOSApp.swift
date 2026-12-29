@@ -4,6 +4,8 @@ import UniformTypeIdentifiers
 import WebKit
 import UIKit
 import Vision
+import Speech
+import AVFoundation
 
 @main
 struct ThompsonsOSApp: App {
@@ -42,7 +44,7 @@ struct DesktopView: View {
     @State private var focusEnabled = false
     @State private var isWindowMaximized = true
     @AppStorage("thompsonsAppOrder") private var savedAppOrder = ""
-    private let apps = ["Files", "Browser", "YouTube", "Flixed", "Gallery", "Store", "Widgets", "Personalisation", "Settings", "Terminal", "About"]
+    private let apps = ["Files", "Browser", "YouTube", "Flixed", "Gallery", "Store", "Widgets", "Personalisation", "Voice Control", "Settings", "Terminal", "About"]
     private let wallpapers = ["Aurora Peaks", "Deep Space", "Sakura Garden", "Emerald Coast", "Golden Dunes", "Glacier Blue", "Midnight City", "Autumn Forest", "Crimson Nebula", "Moonlit Lake"]
     private var orderedApps: [String] {
         let saved = savedAppOrder.split(separator: "|").map(String.init).filter { apps.contains($0) }
@@ -140,7 +142,7 @@ struct DesktopView: View {
                     .font(.subheadline).padding(.horizontal, 18).padding(.vertical, 12).background(.ultraThinMaterial)
                 }
                 ForEach(apps, id: \.self) { app in
-                    AppWindow(name: app, isMaximized: isWindowMaximized, onMinimize: { minimizeApp() }, onToggleMaximize: { withAnimation(.spring(response: 0.3)) { isWindowMaximized.toggle() } }, onClose: { closeApp() })
+                    AppWindow(name: app, isMaximized: isWindowMaximized, onMinimize: { minimizeApp() }, onToggleMaximize: { withAnimation(.spring(response: 0.3)) { isWindowMaximized.toggle() } }, onClose: { closeApp() }, onVoiceCommand: { handleVoiceCommand($0) })
                         .frame(width: selectedApp == app && !isWindowMaximized ? geometry.size.width * 0.92 : geometry.size.width, height: selectedApp == app && !isWindowMaximized ? geometry.size.height * 0.84 : geometry.size.height)
                         .clipShape(RoundedRectangle(cornerRadius: isWindowMaximized ? 0 : 22))
                         .background(Color(uiColor: .systemBackground))
@@ -330,6 +332,28 @@ struct DesktopView: View {
     private func animate(_ action: () -> Void) {
         if reduceMotion { action() } else { withAnimation(.spring(response: 0.35)) { action() } }
     }
+    private func handleVoiceCommand(_ raw: String) {
+        let command = raw.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        if command.contains("go home") || command == "home" || command.contains("show desktop") {
+            selectedApp = nil; minimizedApps.removeAll(); showLauncher = false
+        } else if command.contains("open launcher") || command.contains("show apps") {
+            showLauncher = true; selectedApp = nil
+        } else if command.contains("lock vault") || command.contains("lock screen") {
+            vaultEnabled = true; vaultUnlocked = false; selectedApp = nil
+        } else if command.contains("show notification") || command.contains("open notification") {
+            showNotifications = true; showQuickPanel = false
+        } else if command.contains("quick settings") || command.contains("quick panel") {
+            showQuickPanel = true; showNotifications = false
+        } else if command.contains("close app") || command == "close" {
+            closeApp()
+        } else if command.contains("minimise") || command.contains("minimize") {
+            minimizeApp()
+        } else if command.contains("open ") {
+            let requested = command.replacingOccurrences(of: "open ", with: "", options: [.anchored]).trimmingCharacters(in: .whitespaces)
+            let match = apps.first { $0.lowercased() == requested || $0.lowercased().replacingOccurrences(of: " ", with: "") == requested.replacingOccurrences(of: " ", with: "") }
+            if let match { open(match) }
+        }
+    }
     private func open(_ app: String) {
         recentApps.removeAll { $0 == app }
         recentApps.insert(app, at: 0)
@@ -505,6 +529,7 @@ struct AppWindow: View {
     let onMinimize: () -> Void
     let onToggleMaximize: () -> Void
     let onClose: () -> Void
+    let onVoiceCommand: (String) -> Void
 
     private var appSymbol: String {
         switch name {
@@ -517,6 +542,7 @@ struct AppWindow: View {
         case "Store": return "bag.fill"
         case "Widgets": return "square.grid.2x2.fill"
         case "Personalisation": return "paintpalette.fill"
+        case "Voice Control": return "waveform"
         case "Terminal": return "terminal.fill"
         default: return "info.circle.fill"
         }
@@ -571,6 +597,7 @@ struct AppWindow: View {
                 case "Store": StorePanel()
                 case "Widgets": WidgetsPanel()
                 case "Personalisation": PersonalisationPanel()
+                case "Voice Control": VoiceControlPanel(onCommand: handleVoiceCommand)
                 case "Terminal": TerminalPanel()
                 default: AboutPanel()
                 }
@@ -585,6 +612,125 @@ struct AppWindow: View {
     }
 }
 
+
+
+@MainActor
+final class VoiceCommandRecognizer: ObservableObject {
+    @Published var transcript = ""
+    @Published var isListening = false
+    @Published var status = "Ready to listen"
+    private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-GB"))
+    private let audioEngine = AVAudioEngine()
+    private var request: SFSpeechAudioBufferRecognitionRequest?
+    private var task: SFSpeechRecognitionTask?
+    var onFinalTranscript: ((String) -> Void)?
+
+    func start() {
+        guard !isListening else { return }
+        status = "Requesting permissions…"
+        SFSpeechRecognizer.requestAuthorization { [weak self] speechStatus in
+            guard let self else { return }
+            guard speechStatus == .authorized else {
+                Task { @MainActor in self.status = "Speech recognition permission was not granted." }
+                return
+            }
+            AVAudioSession.sharedInstance().requestRecordPermission { granted in
+                Task { @MainActor in
+                    guard granted else { self.status = "Microphone permission was not granted."; return }
+                    self.beginRecognition()
+                }
+            }
+        }
+    }
+
+    private func beginRecognition() {
+        task?.cancel(); task = nil
+        let audioSession = AVAudioSession.sharedInstance()
+        do {
+            try audioSession.setCategory(.record, mode: .measurement, options: [.duckOthers])
+            try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
+            let request = SFSpeechAudioBufferRecognitionRequest()
+            request.shouldReportPartialResults = true
+            self.request = request
+            let input = audioEngine.inputNode
+            input.removeTap(onBus: 0)
+            input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { buffer, _ in
+                request.append(buffer)
+            }
+            audioEngine.prepare()
+            try audioEngine.start()
+            isListening = true
+            status = "Listening… say a command"
+            task = recognizer?.recognitionTask(with: request) { [weak self] result, error in
+                guard let self else { return }
+                Task { @MainActor in
+                    if let result {
+                        self.transcript = result.bestTranscription.formattedString
+                        if result.isFinal {
+                            let phrase = self.transcript
+                            self.onFinalTranscript?(phrase)
+                            self.stop()
+                        }
+                    }
+                    if error != nil { self.stop(); self.status = "Listening stopped. Tap to try again." }
+                }
+            }
+        } catch {
+            status = "Could not start the microphone: \(error.localizedDescription)"
+            stop()
+        }
+    }
+
+    func stop() {
+        if audioEngine.isRunning { audioEngine.stop(); audioEngine.inputNode.removeTap(onBus: 0) }
+        request?.endAudio(); task?.cancel()
+        request = nil; task = nil; isListening = false
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        if status.hasPrefix("Listening") { status = "Ready to listen" }
+    }
+    deinit { audioEngine.stop(); task?.cancel() }
+}
+
+struct VoiceControlPanel: View {
+    let onCommand: (String) -> Void
+    @StateObject private var speech = VoiceCommandRecognizer()
+    private let examples = ["Open Files", "Open YouTube", "Go home", "Show notifications", "Open Widgets", "Lock vault", "Close app"]
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 18) {
+                VStack(spacing: 12) {
+                    Image(systemName: speech.isListening ? "waveform.circle.fill" : "waveform.circle")
+                        .font(.system(size: 72)).foregroundStyle(speech.isListening ? .green : .tint)
+                    Text("Voice Control").font(.title2.bold())
+                    Text(speech.status).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    Button {
+                        if speech.isListening { speech.stop() } else { speech.start() }
+                    } label: {
+                        Label(speech.isListening ? "Stop listening" : "Start listening", systemImage: speech.isListening ? "stop.fill" : "mic.fill")
+                            .font(.headline).frame(maxWidth: .infinity).padding()
+                            .background(speech.isListening ? Color.red.opacity(0.18) : Color.accentColor, in: RoundedRectangle(cornerRadius: 15))
+                            .foregroundStyle(speech.isListening ? .red : .white)
+                    }.buttonStyle(.plain)
+                }.padding(20).frame(maxWidth: .infinity).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 22))
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("HEARD").font(.caption.weight(.bold)).tracking(1.5).foregroundStyle(.secondary)
+                    Text(speech.transcript.isEmpty ? "Your recognised words will appear here." : speech.transcript)
+                        .font(.body).frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
+                }.padding(16).frame(maxWidth: .infinity, alignment: .leading).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("TRY SAYING").font(.caption.weight(.bold)).tracking(1.5).foregroundStyle(.secondary)
+                    ForEach(examples, id: \.self) { example in
+                        Label(example, systemImage: "quote.bubble").font(.subheadline).padding(.vertical, 3)
+                    }
+                }.padding(16).frame(maxWidth: .infinity, alignment: .leading).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
+                Text("Speech recognition uses Apple's speech service and requires microphone and speech-recognition permission. Availability can depend on your iPhone, language and network. Keep Thompsons OS open while listening.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }.padding()
+        }
+        .onAppear { speech.onFinalTranscript = { phrase in onCommand(phrase) } }
+        .onDisappear { speech.stop() }
+    }
+}
 
 struct StorePanel: View {
     private let items: [(String, String, String, String)] = [
