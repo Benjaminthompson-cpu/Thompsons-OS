@@ -598,7 +598,7 @@ struct AppWindow: View {
                 case "Store": StorePanel()
                 case "Widgets": WidgetsPanel()
                 case "Personalisation": PersonalisationPanel()
-                case "Voice Control": VoiceControlPanel(onCommand: handleVoiceCommand)
+                case "Voice Control": VoiceControlPanel(onCommand: onVoiceCommand)
                 case "Terminal": TerminalPanel()
                 default: AboutPanel()
                 }
@@ -701,7 +701,7 @@ struct VoiceControlPanel: View {
             VStack(spacing: 18) {
                 VStack(spacing: 12) {
                     Image(systemName: speech.isListening ? "waveform.circle.fill" : "waveform.circle")
-                        .font(.system(size: 72)).foregroundStyle(speech.isListening ? .green : .tint)
+                        .font(.system(size: 72)).foregroundStyle(speech.isListening ? Color.green : Color.accentColor)
                     Text("Voice Control").font(.title2.bold())
                     Text(speech.status).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     Button {
