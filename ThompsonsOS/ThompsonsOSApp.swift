@@ -103,11 +103,38 @@ struct DesktopView: View {
                         .zIndex(selectedApp == app ? 2 : 0)
                         .ignoresSafeArea()
                         .overlay(alignment: .bottom) {
-                            if selectedApp == app { taskbar(isInnerDisplay: isInnerDisplay).padding(.bottom, 8) }
+                            if selectedApp == app {
+                                Capsule()
+                                    .fill(.white.opacity(0.72))
+                                    .frame(width: 118, height: 5)
+                                    .padding(.bottom, 10)
+                                    .allowsHitTesting(false)
+                            }
                         }
                 }
             }
             .foregroundStyle(.white)
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 24)
+                    .onEnded { value in
+                        let verticalTravel = value.translation.height
+                        let horizontalTravel = value.translation.width
+                        if value.startLocation.y > geometry.size.height - 100,
+                           verticalTravel < -65,
+                           abs(horizontalTravel) < 90 {
+                            showAppSwitcher = true
+                            showLauncher = false
+                            showQuickPanel = false
+                            showNotifications = false
+                        } else if selectedApp != nil,
+                                  value.startLocation.x < 28,
+                                  horizontalTravel > 85,
+                                  abs(verticalTravel) < 80,
+                                  selectedApp != "Browser" {
+                            selectedApp = nil
+                        }
+                    }
+            )
 
             if showQuickPanel {
                 VStack(alignment: .leading, spacing: 16) {
@@ -180,6 +207,7 @@ struct DesktopView: View {
             }
             }
         }
+        .ignoresSafeArea()
         .tint(themeAccent)
     }
 
@@ -235,9 +263,6 @@ struct DesktopView: View {
                     .background(.white.opacity(0.13), in: RoundedRectangle(cornerRadius: 13))
             }
             .buttonStyle(.plain)
-            Button { showAppSwitcher.toggle(); showLauncher = false; showQuickPanel = false; showNotifications = false } label: {
-                Image(systemName: "rectangle.stack.fill").font(.system(size: isInnerDisplay ? 18 : 16)).frame(width: isInnerDisplay ? 42 : 34, height: 44).background(showAppSwitcher ? .white.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 12))
-            }.buttonStyle(.plain)
             if isInnerDisplay {
                 ForEach(apps, id: \.self) { app in taskbarAppButton(app, large: true) }
             } else {
