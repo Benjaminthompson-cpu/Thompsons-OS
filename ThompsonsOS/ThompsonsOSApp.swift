@@ -3,6 +3,7 @@ import PhotosUI
 import UniformTypeIdentifiers
 import WebKit
 import UIKit
+import Vision
 
 @main
 struct ThompsonsOSApp: App {
@@ -20,6 +21,9 @@ struct DesktopView: View {
     @AppStorage("thompsonsTheme") private var theme = "Aurora Glass"
     @AppStorage("thompsonsShowClock") private var showClock = true
     @AppStorage("thompsonsReduceMotion") private var reduceMotion = false
+    @AppStorage("thompsonsVaultEnabled") private var vaultEnabled = true
+    @AppStorage("thompsonsVaultStyle") private var vaultStyle = "Titanium Vault"
+    @State private var vaultUnlocked = false
     @State private var showLauncher = false
     @State private var showQuickPanel = false
     @State private var showNotifications = false
@@ -236,6 +240,13 @@ struct DesktopView: View {
         }
         .ignoresSafeArea()
         .tint(themeAccent)
+        .overlay {
+            if vaultEnabled && !vaultUnlocked {
+                VaultLockScreen(style: vaultStyle) { vaultUnlocked = true }
+                    .transition(.opacity)
+                    .zIndex(50)
+            }
+        }
     }
 
     private func desktopWorkspace(isInnerDisplay: Bool) -> some View {
@@ -837,7 +848,10 @@ struct SettingsPanel: View {
     @AppStorage("thompsonsHaptics") private var haptics = true
     @AppStorage("thompsonsWallpaper") private var wallpaper = "Aurora Peaks"
     @AppStorage("thompsonsTheme") private var theme = "Aurora Glass"
+    @AppStorage("thompsonsVaultEnabled") private var vaultEnabled = true
+    @AppStorage("thompsonsVaultStyle") private var vaultStyle = "Titanium Vault"
 
+    private let vaultStyles = ["Titanium Vault", "Cyber Vault", "Classic Vault"]
     private let themes = ["Aurora Glass", "Obsidian", "Ocean Luxe", "Sakura Bloom", "Emerald Isle", "Solar Flare", "Arctic Glow", "Cyber Neon", "Royal Amethyst", "Desert Dusk", "Graphite Pro", "Rose Gold"]
 
     var body: some View {
@@ -858,6 +872,28 @@ struct SettingsPanel: View {
                 }
                 Text("You can also change the wallpaper from Quick settings on the desktop.").font(.caption).foregroundStyle(.secondary)
             }
+            Section("Security") {
+                Toggle("Enable vault lock screen", isOn: $vaultEnabled)
+                Picker("Vault style", selection: $vaultStyle) {
+                    ForEach(vaultStyles, id: \.self) { style in Text(style).tag(style) }
+                }
+                ForEach(vaultStyles, id: \.self) { style in
+                    HStack(spacing: 12) {
+                        VaultArtwork(style: style).frame(width: 82, height: 62).clipShape(RoundedRectangle(cornerRadius: 9))
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(style).font(.subheadline.weight(.semibold))
+                            Text(style == "Titanium Vault" ? "Brushed steel mechanism" : (style == "Cyber Vault" ? "Glowing digital security rings" : "Traditional circular vault door"))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        if vaultStyle == style { Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint) }
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture { vaultStyle = style }
+                }
+                Text("Draw the word Ben to unlock. Handwriting recognition can occasionally misread a drawing; this is a visual app lock, not device-grade security.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("Storage") {
                 LabeledContent("App documents", value: "On this iPhone")
                 Text("Files imported in the Files app stay in this app's private storage.").font(.caption).foregroundStyle(.secondary)
@@ -868,6 +904,184 @@ struct SettingsPanel: View {
         }
     }
 }
+struct VaultArtwork: View {
+    let style: String
+
+    private var accent: Color {
+        switch style {
+        case "Cyber Vault": return Color(red: 0.20, green: 0.82, blue: 1.0)
+        case "Classic Vault": return Color(red: 0.78, green: 0.66, blue: 0.43)
+        default: return Color(red: 0.60, green: 0.72, blue: 0.84)
+        }
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let side = min(proxy.size.width, proxy.size.height)
+            ZStack {
+                LinearGradient(colors: style == "Cyber Vault"
+                    ? [Color(red: 0.015, green: 0.06, blue: 0.14), Color(red: 0.02, green: 0.16, blue: 0.25)]
+                    : (style == "Classic Vault" ? [Color(red: 0.13, green: 0.12, blue: 0.10), Color(red: 0.30, green: 0.25, blue: 0.17)] : [Color(red: 0.08, green: 0.11, blue: 0.15), Color(red: 0.25, green: 0.31, blue: 0.38)]),
+                    startPoint: .topLeading, endPoint: .bottomTrailing)
+                Circle().fill(LinearGradient(colors: [Color.white.opacity(0.24), Color.black.opacity(0.65)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(width: side * 0.88, height: side * 0.88)
+                Circle().stroke(accent.opacity(0.9), lineWidth: max(2, side * 0.025))
+                    .frame(width: side * 0.76, height: side * 0.76)
+                Circle().stroke(Color.white.opacity(0.22), lineWidth: max(1, side * 0.012))
+                    .frame(width: side * 0.62, height: side * 0.62)
+                Circle().stroke(accent.opacity(0.75), style: StrokeStyle(lineWidth: max(2, side * 0.025), dash: style == "Cyber Vault" ? [5, 4] : []))
+                    .frame(width: side * 0.45, height: side * 0.45)
+                ForEach(0..<8, id: \.self) { index in
+                    Capsule().fill(accent.opacity(0.9))
+                        .frame(width: max(3, side * 0.045), height: max(8, side * 0.13))
+                        .offset(y: -side * 0.34)
+                        .rotationEffect(.degrees(Double(index) * 45))
+                }
+                Circle().fill(LinearGradient(colors: [Color.white.opacity(0.22), Color.black.opacity(0.55)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(width: side * 0.25, height: side * 0.25)
+                    .overlay {
+                        Image(systemName: style == "Cyber Vault" ? "lock.shield.fill" : "lock.fill")
+                            .font(.system(size: side * 0.12, weight: .bold)).foregroundStyle(accent)
+                    }
+                if style == "Classic Vault" {
+                    ForEach(0..<4, id: \.self) { index in
+                        Capsule().fill(accent.opacity(0.9)).frame(width: side * 0.06, height: side * 0.19)
+                            .offset(y: -side * 0.27).rotationEffect(.degrees(Double(index) * 90))
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
+struct VaultLockScreen: View {
+    let style: String
+    let onUnlock: () -> Void
+    @State private var strokes: [[CGPoint]] = []
+    @State private var message = "Draw the word Ben below to unlock"
+    @State private var isChecking = false
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack {
+                LinearGradient(colors: [Color(red: 0.015, green: 0.025, blue: 0.055), Color(red: 0.035, green: 0.07, blue: 0.12), .black], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    .ignoresSafeArea()
+                VStack(spacing: 16) {
+                    Spacer(minLength: 8)
+                    Text("THOMPSONS OS").font(.system(size: 12, weight: .bold, design: .rounded)).tracking(4).foregroundStyle(.white.opacity(0.68))
+                    VaultArtwork(style: style).frame(width: min(proxy.size.width * 0.68, 270), height: min(proxy.size.width * 0.68, 270))
+                        .shadow(color: .black.opacity(0.55), radius: 24, y: 12)
+                    Text("THE VAULT").font(.system(size: 27, weight: .black, design: .rounded)).tracking(3).foregroundStyle(.white)
+                    Text("SECURE ACCESS REQUIRED").font(.system(size: 10, weight: .semibold, design: .monospaced)).tracking(2).foregroundStyle(.white.opacity(0.55))
+                    VStack(spacing: 10) {
+                        HStack {
+                            Text("SIGNATURE AUTHENTICATION").font(.system(size: 9, weight: .bold, design: .monospaced)).tracking(1.2)
+                            Spacer()
+                            Button("Clear") { strokes = []; message = "Draw the word Ben below to unlock" }
+                                .font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.8))
+                        }
+                        .foregroundStyle(.white.opacity(0.7))
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 16).fill(Color.white.opacity(0.07))
+                            RoundedRectangle(cornerRadius: 16).stroke(Color.white.opacity(0.18), lineWidth: 1)
+                            Canvas { context, size in
+                                for stroke in strokes {
+                                    guard let first = stroke.first else { continue }
+                                    var path = Path()
+                                    path.move(to: first)
+                                    for point in stroke.dropFirst() { path.addLine(to: point) }
+                                    context.stroke(path, with: .color(.white), style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
+                                }
+                            }
+                            .padding(8)
+                            .contentShape(Rectangle())
+                            .gesture(DragGesture(minimumDistance: 0).onChanged { value in
+                                if strokes.isEmpty || strokes[strokes.count - 1].isEmpty {
+                                    strokes.append([value.location])
+                                } else {
+                                    strokes[strokes.count - 1].append(value.location)
+                                }
+                            })
+                            if strokes.isEmpty {
+                                Text("Write Ben here").font(.system(size: 15, weight: .medium, design: .rounded)).foregroundStyle(.white.opacity(0.28)).allowsHitTesting(false)
+                            }
+                        }
+                        .frame(height: min(110, proxy.size.height * 0.16))
+                        Text(message).font(.caption).foregroundStyle(message.contains("Access granted") ? .green : .white.opacity(0.65)).frame(maxWidth: .infinity, alignment: .leading)
+                        Button(action: checkDrawing) {
+                            HStack(spacing: 10) {
+                                if isChecking { ProgressView().tint(.black) }
+                                Image(systemName: "lock.open.fill")
+                                Text(isChecking ? "CHECKING..." : "UNLOCK VAULT").font(.system(size: 13, weight: .bold, design: .rounded)).tracking(1.5)
+                            }
+                            .frame(maxWidth: .infinity).padding(.vertical, 15)
+                            .background(LinearGradient(colors: [Color(red: 0.25, green: 0.75, blue: 0.98), Color(red: 0.16, green: 0.48, blue: 0.82)], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 13))
+                            .foregroundStyle(.black)
+                        }
+                        .disabled(strokes.isEmpty || isChecking)
+                    }
+                    .padding(16)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
+                    .overlay(RoundedRectangle(cornerRadius: 20).stroke(.white.opacity(0.12), lineWidth: 1))
+                    .padding(.horizontal, 22)
+                    Spacer(minLength: 8)
+                    Text("THOMPSONS • PRIVATE ACCESS").font(.system(size: 9, weight: .medium, design: .monospaced)).tracking(2).foregroundStyle(.white.opacity(0.35))
+                }
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+        }
+        .ignoresSafeArea()
+        .preferredColorScheme(.dark)
+    }
+
+    private func checkDrawing() {
+        guard !strokes.isEmpty else { return }
+        isChecking = true
+        message = "Checking signature…"
+        let size = CGSize(width: 640, height: 220)
+        let image = UIGraphicsImageRenderer(size: size).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            UIColor.black.setStroke()
+            let cg = context.cgContext
+            cg.setLineWidth(13)
+            cg.setLineCap(.round)
+            cg.setLineJoin(.round)
+            for stroke in strokes {
+                guard let first = stroke.first else { continue }
+                cg.beginPath()
+                cg.move(to: CGPoint(x: first.x * size.width / 300, y: first.y * size.height / 110))
+                for point in stroke.dropFirst() {
+                    cg.addLine(to: CGPoint(x: point.x * size.width / 300, y: point.y * size.height / 110))
+                }
+                cg.strokePath()
+            }
+        }
+        var accepted = false
+        if let cgImage = image.cgImage {
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.usesLanguageCorrection = true
+            request.recognitionLanguages = ["en-US"]
+            if let handler = try? VNImageRequestHandler(cgImage: cgImage), (try? handler.perform([request])) != nil {
+                let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ").lowercased()
+                accepted = text.contains("ben")
+            }
+        }
+        isChecking = false
+        if accepted {
+            message = "Access granted. Welcome."
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            withAnimation(.easeInOut(duration: 0.65)) { onUnlock() }
+        } else {
+            message = "Signature not recognised. Try writing Ben clearly."
+        }
+    }
+}
+
 struct AboutPanel: View {
     var body: some View {
         VStack(spacing: 14) {
