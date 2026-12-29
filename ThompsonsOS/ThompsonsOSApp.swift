@@ -72,7 +72,7 @@ struct DesktopView: View {
             PremiumWallpaper(name: wallpaper, colors: wallpaperColors, imageName: wallpaperImageName).ignoresSafeArea()
             Group {
                 if let app = selectedApp {
-                    AppWindow(name: app)
+                    AppWindow(name: app, onClose: { selectedApp = nil })
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(Color(uiColor: .systemBackground))
                         .id(app)
@@ -362,24 +362,67 @@ struct AppSheet: Identifiable {
 
 struct AppWindow: View {
     let name: String
+    let onClose: () -> Void
+
+    private var appSymbol: String {
+        switch name {
+        case "Files": return "folder.fill"
+        case "Browser": return "globe"
+        case "Gallery": return "photo.on.rectangle"
+        case "Settings": return "gearshape.fill"
+        case "Terminal": return "terminal.fill"
+        default: return "info.circle.fill"
+        }
+    }
 
     var body: some View {
-        NavigationStack {
-            Group {
-                switch name {
-                case "Files": FilesPanel()
-                case "Browser": BrowserPanel()
-                case "Gallery": GalleryPanel()
-                case "Settings": SettingsPanel()
-                case "Terminal": TerminalPanel()
-                default: AboutPanel()
+        VStack(spacing: 0) {
+            HStack(spacing: 11) {
+                Image(systemName: appSymbol)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.tint)
+                    .frame(width: 34, height: 34)
+                    .background(.tint.opacity(0.13), in: RoundedRectangle(cornerRadius: 10))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).font(.system(.subheadline, weight: .semibold))
+                    Text("THOMPSONS OS").font(.system(size: 9, weight: .bold, design: .rounded))
+                        .tracking(1.2).foregroundStyle(.secondary)
                 }
+                Spacer()
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 34, height: 34)
+                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close \(name)")
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 9)
+            .background(.ultraThinMaterial)
+
+            Divider()
+
+            NavigationStack {
+                Group {
+                    switch name {
+                    case "Files": FilesPanel()
+                    case "Browser": BrowserPanel()
+                    case "Gallery": GalleryPanel()
+                    case "Settings": SettingsPanel()
+                    case "Terminal": TerminalPanel()
+                    default: AboutPanel()
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(uiColor: .systemBackground))
+                .navigationTitle(name)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar(.hidden, for: .navigationBar)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(uiColor: .systemBackground))
-            .navigationTitle(name)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.hidden, for: .navigationBar)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(uiColor: .systemBackground))
