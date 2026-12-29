@@ -8,7 +8,9 @@ import UIKit
 struct ThompsonsOSApp: App {
     var body: some Scene {
         WindowGroup {
-            DesktopView().preferredColorScheme(.dark)
+            DesktopView()
+                .ignoresSafeArea(.all)
+                .preferredColorScheme(.dark)
         }
     }
 }
@@ -95,7 +97,7 @@ struct DesktopView: View {
                 }
                 ForEach(apps, id: \.self) { app in
                     AppWindow(name: app, onClose: { if selectedApp == app { selectedApp = nil } })
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .frame(width: geometry.size.width, height: geometry.size.height)
                         .background(Color(uiColor: .systemBackground))
                         .opacity(selectedApp == app ? 1 : 0)
                         .allowsHitTesting(selectedApp == app)
@@ -122,7 +124,8 @@ struct DesktopView: View {
                         if value.startLocation.y > geometry.size.height - 100,
                            verticalTravel < -65,
                            abs(horizontalTravel) < 90 {
-                            showAppSwitcher = true
+                            selectedApp = nil
+                            showAppSwitcher = false
                             showLauncher = false
                             showQuickPanel = false
                             showNotifications = false
