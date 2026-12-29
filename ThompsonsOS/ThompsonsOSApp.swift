@@ -720,9 +720,27 @@ struct YouTubePanel: View {
 
 struct FlixedPanel: View {
     var body: some View {
-        WebView(address: "https://testflight.apple.com/join/SVRvtyk1", reloadID: UUID())
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(uiColor: .systemBackground))
+        VStack(spacing: 18) {
+            Image(systemName: "tv.fill")
+                .font(.system(size: 54, weight: .medium))
+                .foregroundStyle(.tint)
+
+            Text("Flixed")
+                .font(.largeTitle.bold())
+
+            Text("Flixed is installed separately on this iPhone. Thompsons OS can’t open it directly yet because its app launch link hasn’t been provided.")
+                .font(.body)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: 420)
+
+            Text("Open Flixed from your iPhone Home Screen.")
+                .font(.callout.weight(.semibold))
+                .multilineTextAlignment(.center)
+        }
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(uiColor: .systemBackground))
     }
 }
 
