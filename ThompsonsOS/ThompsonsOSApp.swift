@@ -42,7 +42,7 @@ struct DesktopView: View {
     @State private var focusEnabled = false
     @State private var isWindowMaximized = true
     @AppStorage("thompsonsAppOrder") private var savedAppOrder = ""
-    private let apps = ["Files", "Browser", "YouTube", "Flixed", "Gallery", "Settings", "Terminal", "About"]
+    private let apps = ["Files", "Browser", "YouTube", "Flixed", "Gallery", "Store", "Widgets", "Personalisation", "Settings", "Terminal", "About"]
     private let wallpapers = ["Aurora Peaks", "Deep Space", "Sakura Garden", "Emerald Coast", "Golden Dunes", "Glacier Blue", "Midnight City", "Autumn Forest", "Crimson Nebula", "Moonlit Lake"]
     private var orderedApps: [String] {
         let saved = savedAppOrder.split(separator: "|").map(String.init).filter { apps.contains($0) }
@@ -378,19 +378,19 @@ struct DesktopView: View {
         if app == "Flixed" { return "tv.fill" }
         switch theme {
         case "Cyber Neon":
-            switch app { case "Files": return "externaldrive.fill"; case "Browser": return "network"; case "Gallery": return "sparkles.rectangle.stack.fill"; case "Settings": return "slider.horizontal.3"; case "Terminal": return "chevron.left.forwardslash.chevron.right"; default: return "atom" }
+            switch app { case "Files": return "externaldrive.fill"; case "Browser": return "network"; case "Gallery": return "sparkles.rectangle.stack.fill"; case "Settings": return "slider.horizontal.3"; case "Store": return "bag.fill"; case "Widgets": return "square.grid.2x2.fill"; case "Personalisation": return "paintpalette.fill"; case "Terminal": return "chevron.left.forwardslash.chevron.right"; default: return "atom" }
         case "Sakura Bloom", "Rose Gold":
-            switch app { case "Files": return "folder.circle.fill"; case "Browser": return "safari.fill"; case "Gallery": return "photo.artframe"; case "Settings": return "gearshape.2.fill"; case "Terminal": return "curlybraces"; default: return "heart.text.square.fill" }
+            switch app { case "Files": return "folder.circle.fill"; case "Browser": return "safari.fill"; case "Gallery": return "photo.artframe"; case "Settings": return "gearshape.2.fill"; case "Store": return "bag.fill"; case "Widgets": return "calendar"; case "Personalisation": return "paintpalette.fill"; case "Terminal": return "curlybraces"; default: return "heart.text.square.fill" }
         case "Emerald Isle":
-            switch app { case "Files": return "leaf.fill"; case "Browser": return "globe.europe.africa.fill"; case "Gallery": return "mountain.2.fill"; case "Settings": return "switch.2"; case "Terminal": return "terminal.fill"; default: return "info.square.fill" }
+            switch app { case "Files": return "leaf.fill"; case "Browser": return "globe.europe.africa.fill"; case "Gallery": return "mountain.2.fill"; case "Settings": return "switch.2"; case "Store": return "bag.fill"; case "Widgets": return "square.grid.2x2.fill"; case "Personalisation": return "paintpalette.fill"; case "Terminal": return "terminal.fill"; default: return "info.square.fill" }
         case "Solar Flare", "Desert Dusk":
-            switch app { case "Files": return "archivebox.fill"; case "Browser": return "safari.fill"; case "Gallery": return "sun.horizon.fill"; case "Settings": return "sun.max.fill"; case "Terminal": return "command"; default: return "sparkle" }
+            switch app { case "Files": return "archivebox.fill"; case "Browser": return "safari.fill"; case "Gallery": return "sun.horizon.fill"; case "Settings": return "sun.max.fill"; case "Store": return "bag.fill"; case "Widgets": return "calendar"; case "Personalisation": return "paintpalette.fill"; case "Terminal": return "command"; default: return "sparkle" }
         case "Arctic Glow", "Ocean Luxe":
-            switch app { case "Files": return "shippingbox.fill"; case "Browser": return "globe.americas.fill"; case "Gallery": return "water.waves"; case "Settings": return "gearshape.fill"; case "Terminal": return "chevron.left.forwardslash.chevron.right"; default: return "info.circle.fill" }
+            switch app { case "Files": return "shippingbox.fill"; case "Browser": return "globe.americas.fill"; case "Gallery": return "water.waves"; case "Settings": return "gearshape.fill"; case "Store": return "bag.fill"; case "Widgets": return "square.grid.2x2.fill"; case "Personalisation": return "paintpalette.fill"; case "Terminal": return "chevron.left.forwardslash.chevron.right"; default: return "info.circle.fill" }
         case "Royal Amethyst":
-            switch app { case "Files": return "folder.badge.gearshape"; case "Browser": return "globe"; case "Gallery": return "sparkles"; case "Settings": return "gearshape.2"; case "Terminal": return "terminal"; default: return "crown.fill" }
+            switch app { case "Files": return "folder.badge.gearshape"; case "Browser": return "globe"; case "Gallery": return "sparkles"; case "Settings": return "gearshape.2"; case "Store": return "bag.fill"; case "Widgets": return "calendar"; case "Personalisation": return "paintpalette.fill"; case "Terminal": return "terminal"; default: return "crown.fill" }
         default:
-            switch app { case "Files": return "folder.fill"; case "Browser": return "globe"; case "Gallery": return "photo.on.rectangle"; case "Settings": return "gearshape.fill"; case "Terminal": return "terminal.fill"; default: return "info.circle.fill" }
+            switch app { case "Files": return "folder.fill"; case "Browser": return "globe"; case "Gallery": return "photo.on.rectangle"; case "Settings": return "gearshape.fill"; case "Store": return "bag.fill"; case "Widgets": return "square.grid.2x2.fill"; case "Personalisation": return "paintpalette.fill"; case "Terminal": return "terminal.fill"; default: return "info.circle.fill" }
         }
     }
 }
@@ -503,6 +503,9 @@ struct AppWindow: View {
         case "Flixed": return "tv.fill"
         case "Gallery": return "photo.on.rectangle"
         case "Settings": return "gearshape.fill"
+        case "Store": return "bag.fill"
+        case "Widgets": return "square.grid.2x2.fill"
+        case "Personalisation": return "paintpalette.fill"
         case "Terminal": return "terminal.fill"
         default: return "info.circle.fill"
         }
@@ -554,6 +557,9 @@ struct AppWindow: View {
                 case "Flixed": FlixedPanel()
                 case "Gallery": GalleryPanel()
                 case "Settings": SettingsPanel()
+                case "Store": StorePanel()
+                case "Widgets": WidgetsPanel()
+                case "Personalisation": PersonalisationPanel()
                 case "Terminal": TerminalPanel()
                 default: AboutPanel()
                 }
@@ -568,10 +574,158 @@ struct AppWindow: View {
     }
 }
 
+
+struct StorePanel: View {
+    private let items: [(String, String, String, String)] = [
+        ("Files", "Your documents, imports and favourites", "folder.fill", "Built in"),
+        ("Browser", "Browse the web with the integrated browser", "globe", "Built in"),
+        ("Gallery", "Choose and view photos from your library", "photo.on.rectangle", "Built in"),
+        ("Terminal", "A safe command-line style simulator", "terminal.fill", "Built in"),
+        ("YouTube", "Open the mobile YouTube website", "play.rectangle.fill", "Web service"),
+        ("Flixed", "Launch the separately installed Flixed app", "tv.fill", "External app")
+    ]
+    var body: some View {
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 7) {
+                    Text("THOMPSONS STORE").font(.caption.weight(.bold)).tracking(2).foregroundStyle(.tint)
+                    Text("Discover your workspace").font(.title2.bold())
+                    Text("Explore the apps and services available in Thompsons OS.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }.padding(.vertical, 8)
+            }
+            Section("Catalogue") {
+                ForEach(items, id: \.0) { item in
+                    HStack(spacing: 13) {
+                        Image(systemName: item.2).font(.title2).foregroundStyle(.tint).frame(width: 42, height: 42).background(.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(item.0).font(.headline)
+                            Text(item.1).font(.caption).foregroundStyle(.secondary)
+                            Text(item.3.uppercased()).font(.system(size: 9, weight: .bold)).foregroundStyle(.tint)
+                        }
+                    }.padding(.vertical, 3)
+                }
+            }
+            Section {
+                Text("This catalogue discovers features already in Thompsons OS. It does not install iPhone apps or distribute IPA files; external apps must be installed separately through their official channels.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+struct WidgetsPanel: View {
+    @State private var now = Date()
+    @State private var batteryLevel = UIDevice.current.batteryLevel
+    @State private var batteryState = UIDevice.current.batteryState
+    private let timer = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
+    private var month: DateInterval { Calendar.current.dateInterval(of: .month, for: now) ?? DateInterval(start: now, duration: 0) }
+    private var days: [Date?] {
+        let calendar = Calendar.current
+        let firstWeekday = calendar.component(.weekday, from: month.start) - calendar.firstWeekday
+        let count = calendar.range(of: .day, in: .month, for: now)?.count ?? 30
+        return Array(repeating: nil, count: (firstWeekday + 7) % 7) + (1...count).compactMap { day in
+            calendar.date(byAdding: .day, value: day - 1, to: month.start)
+        }.map(Optional.some)
+    }
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("CLOCK").font(.caption.weight(.bold)).tracking(2).foregroundStyle(.secondary)
+                    Text(now.formatted(date: .omitted, time: .shortened)).font(.system(size: 48, weight: .light, design: .rounded)).monospacedDigit()
+                    Text(now.formatted(date: .complete, time: .omitted)).foregroundStyle(.secondary)
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(20).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack { Text(now.formatted(.dateTime.month(.wide).year())).font(.headline); Spacer(); Text("CALENDAR").font(.caption2.weight(.bold)).foregroundStyle(.secondary) }
+                    let columns = Array(repeating: GridItem(.flexible()), count: 7)
+                    LazyVGrid(columns: columns, spacing: 8) {
+                        ForEach(["S","M","T","W","T","F","S"].indices, id: \.self) { i in Text(["S","M","T","W","T","F","S"][i]).font(.caption2.bold()).foregroundStyle(.secondary) }
+                        ForEach(days.indices, id: \.self) { index in
+                            if let date = days[index] {
+                                Text(date.formatted(.dateTime.day())).font(.caption.weight(Calendar.current.isDateInToday(date) ? .bold : .regular))
+                                    .frame(maxWidth: .infinity).padding(.vertical, 7)
+                                    .background(Calendar.current.isDateInToday(date) ? Color.accentColor.opacity(0.25) : .clear, in: Circle())
+                            } else { Text(" ").frame(maxWidth: .infinity).padding(.vertical, 7) }
+                        }
+                    }
+                }.padding(18).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("Battery", systemImage: "battery.100").font(.headline)
+                    if batteryLevel >= 0 {
+                        ProgressView(value: Double(batteryLevel))
+                        Text("\(Int(batteryLevel * 100))% · \(batteryState == .charging ? "Charging" : (batteryState == .full ? "Fully charged" : "Battery status"))").font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        Text("Battery level is unavailable on this device.").font(.caption).foregroundStyle(.secondary)
+                    }
+                }.padding(18).frame(maxWidth: .infinity, alignment: .leading).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("Weather", systemImage: "cloud.sun.fill").font(.headline)
+                    Text("Open the Weather service to view the current forecast. Thompsons OS does not currently retrieve live weather data itself.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Link(destination: URL(string: "https://weather.com")!) { Label("Open weather forecast", systemImage: "arrow.up.right").font(.subheadline.weight(.semibold)) }
+                }.padding(18).frame(maxWidth: .infinity, alignment: .leading).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
+            }.padding()
+        }
+        .onAppear { UIDevice.current.isBatteryMonitoringEnabled = true; refreshDevice() }
+        .onReceive(timer) { date in now = date; refreshDevice() }
+    }
+    private func refreshDevice() { batteryLevel = UIDevice.current.batteryLevel; batteryState = UIDevice.current.batteryState }
+}
+
+struct PersonalisationPanel: View {
+    @AppStorage("thompsonsWallpaper") private var wallpaper = "Aurora Peaks"
+    @AppStorage("thompsonsTheme") private var theme = "Aurora Glass"
+    @AppStorage("thompsonsShowClock") private var showClock = true
+    @AppStorage("thompsonsReduceMotion") private var reduceMotion = false
+    @AppStorage("thompsonsVaultStyle") private var vaultStyle = "Titanium Vault"
+    private let wallpapers = ["Aurora Peaks", "Deep Space", "Sakura Garden", "Emerald Coast", "Golden Dunes", "Glacier Blue", "Midnight City", "Autumn Forest", "Crimson Nebula", "Moonlit Lake"]
+    private let themes = ["Aurora Glass", "Obsidian", "Ocean Luxe", "Sakura Bloom", "Emerald Isle", "Solar Flare", "Arctic Glow", "Cyber Neon", "Royal Amethyst", "Desert Dusk", "Graphite Pro", "Rose Gold"]
+    var body: some View {
+        Form {
+            Section("Themes") {
+                Picker("Colour theme", selection: $theme) { ForEach(themes, id: \.self) { Text($0).tag($0) } }
+            }
+            Section("Wallpapers") {
+                ForEach(wallpapers, id: \.self) { item in
+                    HStack { Text(item); Spacer(); if wallpaper == item { Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint) } }
+                        .contentShape(Rectangle()).onTapGesture { wallpaper = item }
+                }
+            }
+            Section("Desktop behaviour") {
+                Toggle("Show clock", isOn: $showClock)
+                Toggle("Reduce animations", isOn: $reduceMotion)
+                Picker("Vault artwork", selection: $vaultStyle) { Text("Titanium Vault").tag("Titanium Vault"); Text("Cyber Vault").tag("Cyber Vault"); Text("Classic Vault").tag("Classic Vault") }
+            }
+            Section { Text("These controls customise the native Thompsons OS interface. Animated wallpapers and arbitrary app-icon replacement are not currently supported by iOS in this app.").font(.caption).foregroundStyle(.secondary) }
+        }
+    }
+}
+
+extension URL {
+    var fileSizeDescription: String {
+        let bytes = (try? resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        return ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+    }
+}
+
 struct FilesPanel: View {
     @State private var showingImporter = false
     @State private var files: [URL] = []
     @State private var message: String?
+    @State private var searchText = ""
+    @State private var sortByName = true
+    @AppStorage("thompsonsFavouriteFiles") private var favouriteNames = ""
+    private var favourites: Set<String> { Set(favouriteNames.split(separator: "|").map(String.init)) }
+    private var visibleFiles: [URL] {
+        let filtered = files.filter { searchText.isEmpty || $0.lastPathComponent.localizedCaseInsensitiveContains(searchText) }
+        return filtered.sorted { a, b in
+            if sortByName { return a.lastPathComponent.localizedCaseInsensitiveCompare(b.lastPathComponent) == .orderedAscending }
+            let ad = (try? a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            let bd = (try? b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            return ad > bd
+        }
+    }
 
     private var folder: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -587,12 +741,21 @@ struct FilesPanel: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("On this iPhone") {
+                TextField("Search files", text: $searchText)
+                Picker("Sort by", selection: $sortByName) { Text("Name").tag(true); Text("Recently changed").tag(false) }.pickerStyle(.segmented)
                 if files.isEmpty {
                     ContentUnavailableView("No files yet", systemImage: "folder", description: Text("Import a document or file to get started."))
                 } else {
-                    ForEach(files, id: \.absoluteString) { file in
-                        ShareLink(item: file) {
-                            Label(file.lastPathComponent, systemImage: "doc")
+                    ForEach(visibleFiles, id: \.absoluteString) { file in
+                        HStack {
+                            ShareLink(item: file) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Label(file.lastPathComponent, systemImage: "doc")
+                                    Text(file.fileSizeDescription).font(.caption2).foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer()
+                            Button { toggleFavourite(file) } label: { Image(systemName: favourites.contains(file.lastPathComponent) ? "star.fill" : "star").foregroundStyle(favourites.contains(file.lastPathComponent) ? .yellow : .secondary) }.buttonStyle(.plain)
                         }
                     }
                     .onDelete(perform: deleteFiles)
@@ -616,6 +779,11 @@ struct FilesPanel: View {
         }
     }
 
+    private func toggleFavourite(_ file: URL) {
+        var values = favourites
+        if values.contains(file.lastPathComponent) { values.remove(file.lastPathComponent) } else { values.insert(file.lastPathComponent) }
+        favouriteNames = values.sorted().joined(separator: "|")
+    }
     private func refresh() {
         let urls = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         files = urls.sorted { $0.lastPathComponent.localizedCaseInsensitiveCompare($1.lastPathComponent) == .orderedAscending }
