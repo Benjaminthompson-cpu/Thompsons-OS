@@ -472,25 +472,20 @@ struct AppWindow: View {
 
             Divider()
 
-            NavigationStack {
-                Group {
-                    switch name {
-                    case "Files": FilesPanel()
-                    case "Browser": BrowserPanel()
-                    case "YouTube": YouTubePanel()
-                    case "Gallery": GalleryPanel()
-                    case "Settings": SettingsPanel()
-                    case "Terminal": TerminalPanel()
-                    default: AboutPanel()
-                    }
+            Group {
+                switch name {
+                case "Files": FilesPanel()
+                case "Browser": BrowserPanel()
+                case "YouTube": YouTubePanel()
+                case "Gallery": GalleryPanel()
+                case "Settings": SettingsPanel()
+                case "Terminal": TerminalPanel()
+                default: AboutPanel()
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(uiColor: .systemBackground))
-                .navigationTitle(name)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar(.hidden, for: .navigationBar)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(uiColor: .systemBackground))
+            .clipped()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color(uiColor: .systemBackground))
