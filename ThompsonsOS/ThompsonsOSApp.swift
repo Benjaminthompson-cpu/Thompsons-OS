@@ -24,6 +24,7 @@ struct DesktopView: View {
     @State private var showQuickPanel = false
     @State private var showNotifications = false
     @State private var selectedApp: String?
+    @State private var minimizedApps: Set<String> = []
     @State private var windowOffset: CGSize = .zero
     @State private var dragStart: CGSize = .zero
     @State private var recentApps: [String] = []
@@ -51,7 +52,16 @@ struct DesktopView: View {
         order.insert(source, at: index)
         savedAppOrder = order.joined(separator: "|")
     }
+    private func minimizeApp() {
+        guard let app = selectedApp else { return }
+        animate {
+            minimizedApps.insert(app)
+            selectedApp = nil
+        }
+        isWindowMaximized = true
+    }
     private func closeApp() {
+        if let app = selectedApp { minimizedApps.remove(app) }
         if reduceMotion { selectedApp = nil }
         else { withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { selectedApp = nil } }
         isWindowMaximized = true
@@ -126,7 +136,7 @@ struct DesktopView: View {
                     .font(.subheadline).padding(.horizontal, 18).padding(.vertical, 12).background(.ultraThinMaterial)
                 }
                 ForEach(apps, id: \.self) { app in
-                    AppWindow(name: app, isMaximized: isWindowMaximized, onMinimize: { closeApp() }, onToggleMaximize: { withAnimation(.spring(response: 0.3)) { isWindowMaximized.toggle() } }, onClose: { closeApp() })
+                    AppWindow(name: app, isMaximized: isWindowMaximized, onMinimize: { minimizeApp() }, onToggleMaximize: { withAnimation(.spring(response: 0.3)) { isWindowMaximized.toggle() } }, onClose: { closeApp() })
                         .frame(width: selectedApp == app && !isWindowMaximized ? geometry.size.width * 0.92 : geometry.size.width, height: selectedApp == app && !isWindowMaximized ? geometry.size.height * 0.84 : geometry.size.height)
                         .clipShape(RoundedRectangle(cornerRadius: isWindowMaximized ? 0 : 22))
                         .background(Color(uiColor: .systemBackground))
@@ -271,7 +281,7 @@ struct DesktopView: View {
     private func taskbar(isInnerDisplay: Bool) -> some View {
         HStack(spacing: isInnerDisplay ? 8 : 3) {
             Button {
-                if selectedApp != nil { selectedApp = nil }
+                if selectedApp != nil { minimizeApp() }
                 else { animate { showLauncher.toggle(); launcherSearch = "" } }
             } label: {
                 Image(systemName: selectedApp == nil ? "square.grid.2x2.fill" : "house.fill")
@@ -301,6 +311,7 @@ struct DesktopView: View {
     private func open(_ app: String) {
         recentApps.removeAll { $0 == app }
         recentApps.insert(app, at: 0)
+        minimizedApps.remove(app)
         selectedApp = app
         isWindowMaximized = true
         showLauncher = false
@@ -340,7 +351,7 @@ struct DesktopView: View {
             VStack(spacing: 3) {
                 Image(systemName: icon(for: app)).font(.system(size: (large ? 20 : 17) * CGFloat(iconScale)))
                 if showTaskbarLabels { Text(app).font(.system(size: 8)).lineLimit(1) }
-                Capsule().fill(selectedApp == app ? .white : .clear).frame(width: 15, height: 3)
+                Capsule().fill(selectedApp == app ? .white : (minimizedApps.contains(app) ? themeAccent : .clear)).frame(width: 15, height: 3)
             }
             .frame(maxWidth: large ? .infinity : 46).frame(height: 44)
             .background(selectedApp == app ? .white.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 12))
