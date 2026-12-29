@@ -548,8 +548,8 @@ struct SettingsPanel: View {
     @AppStorage("thompsonsReduceMotion") private var reduceMotion = false
     @AppStorage("thompsonsShowClock") private var showClock = true
     @AppStorage("thompsonsHaptics") private var haptics = true
-    @AppStorage("thompsonsWallpaper") private var wallpaper = "Midnight"
-    @AppStorage("thompsonsTheme") private var theme = "Aurora"
+    @AppStorage("thompsonsWallpaper") private var wallpaper = "Aurora Peaks"
+    @AppStorage("thompsonsTheme") private var theme = "Aurora Glass"
 
     private let themes = ["Aurora Glass", "Obsidian", "Ocean Luxe", "Sakura Bloom", "Emerald Isle", "Solar Flare", "Arctic Glow", "Cyber Neon", "Royal Amethyst", "Desert Dusk", "Graphite Pro", "Rose Gold"]
 
