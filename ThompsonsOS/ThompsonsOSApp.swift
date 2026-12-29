@@ -1002,7 +1002,7 @@ struct VaultLockScreen: View {
                                 } else {
                                     strokes[strokes.count - 1].append(value.location)
                                 }
-                            })
+                            }.onEnded { _ in strokes.append([]) })
                             if strokes.isEmpty {
                                 Text("Write Ben here").font(.system(size: 15, weight: .medium, design: .rounded)).foregroundStyle(.white.opacity(0.28)).allowsHitTesting(false)
                             }
@@ -1044,7 +1044,7 @@ struct VaultLockScreen: View {
         let size = CGSize(width: 640, height: 220)
         let image = UIGraphicsImageRenderer(size: size).image { context in
             UIColor.white.setFill()
-            context.fill(CGRect(origin: .zero, size: size))
+            context.cgContext.fill(CGRect(origin: .zero, size: size))
             UIColor.black.setStroke()
             let cg = context.cgContext
             cg.setLineWidth(13)
