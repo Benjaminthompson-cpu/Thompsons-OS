@@ -113,11 +113,11 @@ struct DesktopView: View {
                         Text("Thompsons OS").fontWeight(.semibold)
                         Spacer()
                         if showClock {
-                            VStack(alignment: .trailing, spacing: 2) {
-                                TimelineView(.periodic(from: .now, by: 1)) { context in
+                            TimelineView(.periodic(from: .now, by: 1)) { context in
+                                VStack(alignment: .trailing, spacing: 2) {
                                     Text(context.date, style: .time).monospacedDigit()
+                                    Text(context.date.formatted(date: .abbreviated, time: .omitted)).font(.system(size: 9, weight: .medium)).foregroundStyle(.white.opacity(0.72))
                                 }
-                                Text(Date.now.formatted(date: .abbreviated, time: .omitted)).font(.system(size: 9, weight: .medium)).foregroundStyle(.white.opacity(0.72))
                             }
                         }
                         Button { showNotifications.toggle(); showQuickPanel = false } label: { Image(systemName: "bell.badge").padding(.leading, 8) }
