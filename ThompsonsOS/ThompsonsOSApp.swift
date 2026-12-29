@@ -120,13 +120,6 @@ struct DesktopView: View {
                 TapNavigationGesture(
                     onDoubleTap: {
                         if selectedApp != nil { selectedApp = nil }
-                    },
-                    onTripleTap: {
-                        selectedApp = nil
-                        showAppSwitcher = false
-                        showLauncher = false
-                        showQuickPanel = false
-                        showNotifications = false
                     }
                 )
             }
@@ -436,10 +429,9 @@ struct AppSheet: Identifiable {
 
 struct TapNavigationGesture: UIViewRepresentable {
     let onDoubleTap: () -> Void
-    let onTripleTap: () -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onDoubleTap: onDoubleTap, onTripleTap: onTripleTap)
+        Coordinator(onDoubleTap: onDoubleTap)
     }
 
     func makeUIView(context: Context) -> UIView {
@@ -447,40 +439,28 @@ struct TapNavigationGesture: UIViewRepresentable {
         view.backgroundColor = .clear
         view.isUserInteractionEnabled = true
 
-        let tripleTap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTripleTap))
-        tripleTap.numberOfTapsRequired = 3
-        tripleTap.cancelsTouchesInView = false
-        tripleTap.delaysTouchesBegan = false
-        tripleTap.delaysTouchesEnded = false
-
         let doubleTap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleDoubleTap))
         doubleTap.numberOfTapsRequired = 2
         doubleTap.cancelsTouchesInView = false
         doubleTap.delaysTouchesBegan = false
         doubleTap.delaysTouchesEnded = false
-        doubleTap.require(toFail: tripleTap)
 
-        view.addGestureRecognizer(tripleTap)
         view.addGestureRecognizer(doubleTap)
         return view
     }
 
     func updateUIView(_ uiView: UIView, context: Context) {
         context.coordinator.onDoubleTap = onDoubleTap
-        context.coordinator.onTripleTap = onTripleTap
     }
 
     final class Coordinator: NSObject {
         var onDoubleTap: () -> Void
-        var onTripleTap: () -> Void
 
-        init(onDoubleTap: @escaping () -> Void, onTripleTap: @escaping () -> Void) {
+        init(onDoubleTap: @escaping () -> Void) {
             self.onDoubleTap = onDoubleTap
-            self.onTripleTap = onTripleTap
         }
 
         @objc func handleDoubleTap() { onDoubleTap() }
-        @objc func handleTripleTap() { onTripleTap() }
     }
 }
 
