@@ -93,7 +93,7 @@ struct DesktopView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     taskbar(isInnerDisplay: isInnerDisplay)
                 }
-                ForEach(apps, id: \\.self) { app in
+                ForEach(apps, id: \.self) { app in
                     AppWindow(name: app, onClose: { if selectedApp == app { selectedApp = nil } })
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(Color(uiColor: .systemBackground))
@@ -155,7 +155,7 @@ struct DesktopView: View {
                         VStack(alignment: .leading, spacing: 2) { Text("You're all caught up").font(.subheadline.weight(.semibold)); Text("No new notifications").font(.caption).foregroundStyle(.secondary) }
                     }.padding(12).frame(maxWidth: .infinity, alignment: .leading).background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 13))
                     Text("Recent apps").font(.subheadline.weight(.semibold))
-                    ForEach(recentApps.prefix(4), id: \\.self) { app in
+                    ForEach(recentApps.prefix(4), id: \.self) { app in
                         Button { open(app); showNotifications = false } label: { Label(app, systemImage: icon(for: app)).frame(maxWidth: .infinity, alignment: .leading) }.buttonStyle(.plain)
                     }
                     if recentApps.isEmpty { Text("Apps you open will appear here.").font(.caption).foregroundStyle(.secondary) }
@@ -168,7 +168,7 @@ struct DesktopView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack { Text("App switcher").font(.headline); Spacer(); Button { showAppSwitcher = false } label: { Image(systemName: "xmark.circle.fill") } }
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                        ForEach(recentApps, id: \\.self) { app in
+                        ForEach(recentApps, id: \.self) { app in
                             Button { open(app); showAppSwitcher = false } label: {
                                 VStack(spacing: 9) { Image(systemName: icon(for: app)).font(.system(size: 25)); Text(app).font(.subheadline.weight(.medium)); Text(selectedApp == app ? "Open now" : "Switch to app").font(.caption2).foregroundStyle(.secondary) }
                                     .frame(maxWidth: .infinity).padding(16).background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 15))
@@ -187,7 +187,7 @@ struct DesktopView: View {
         VStack {
             if isInnerDisplay {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: desktopLayout == "Compact" ? 14 : 26), count: desktopLayout == "Compact" ? 4 : (desktopLayout == "Spacious" ? 2 : 3)), spacing: desktopLayout == "Spacious" ? 36 : 22) {
-                    ForEach(apps, id: \\.self) { app in desktopIcon(app, large: true) }
+                    ForEach(apps, id: \.self) { app in desktopIcon(app, large: true) }
                 }
                 .padding(.horizontal, desktopLayout == "Spacious" ? 48 : 26).padding(.top, 28)
             } else {
@@ -208,12 +208,12 @@ struct DesktopView: View {
                         .padding(11).background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
                     Text(launcherSearch.isEmpty ? "Pinned apps" : "Search results").font(.caption.weight(.semibold)).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: isInnerDisplay ? 4 : 3), spacing: 14) {
-                        ForEach(apps.filter { launcherSearch.isEmpty || $0.localizedCaseInsensitiveContains(launcherSearch) }, id: \\.self) { app in launcherButton(app, large: isInnerDisplay) }
+                        ForEach(apps.filter { launcherSearch.isEmpty || $0.localizedCaseInsensitiveContains(launcherSearch) }, id: \.self) { app in launcherButton(app, large: isInnerDisplay) }
                     }
                     if !recentApps.isEmpty {
                         Divider().overlay(.white.opacity(0.15))
                         Text("Recently opened").font(.caption.weight(.semibold)).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
-                        HStack { ForEach(recentApps.prefix(4), id: \\.self) { app in Button { open(app) } label: { Label(app, systemImage: icon(for: app)).font(.caption).lineLimit(1) }.buttonStyle(.plain) } }
+                        HStack { ForEach(recentApps.prefix(4), id: \.self) { app in Button { open(app) } label: { Label(app, systemImage: icon(for: app)).font(.caption).lineLimit(1) }.buttonStyle(.plain) } }
                     }
                 }
                 .padding(isInnerDisplay ? 22 : 16).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 26)).padding(.horizontal, 18)
@@ -239,7 +239,7 @@ struct DesktopView: View {
                 Image(systemName: "rectangle.stack.fill").font(.system(size: isInnerDisplay ? 18 : 16)).frame(width: isInnerDisplay ? 42 : 34, height: 44).background(showAppSwitcher ? .white.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 12))
             }.buttonStyle(.plain)
             if isInnerDisplay {
-                ForEach(apps, id: \\.self) { app in taskbarAppButton(app, large: true) }
+                ForEach(apps, id: \.self) { app in taskbarAppButton(app, large: true) }
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 3) {
@@ -268,7 +268,7 @@ struct DesktopView: View {
         Button { open(app) } label: {
             VStack(spacing: large ? 10 : 6) {
                 Image(systemName: icon(for: app))
-                    .font(.system(size: (large ? 32 : 23) * iconScale))
+                    .font(.system(size: (large ? 32 : 23) * CGFloat(iconScale)))
                     .frame(width: large ? 76 : 54, height: large ? 76 : 54)
                     .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: large ? 21 : 16))
                 Text(app).font(large ? .subheadline : .caption).shadow(color: .black.opacity(0.7), radius: 3)
@@ -288,7 +288,7 @@ struct DesktopView: View {
     private func taskbarAppButton(_ app: String, large: Bool) -> some View {
         Button { open(app) } label: {
             VStack(spacing: 3) {
-                Image(systemName: icon(for: app)).font(.system(size: (large ? 20 : 17) * iconScale))
+                Image(systemName: icon(for: app)).font(.system(size: (large ? 20 : 17) * CGFloat(iconScale)))
                 if showTaskbarLabels { Text(app).font(.system(size: 8)).lineLimit(1) }
                 Capsule().fill(selectedApp == app ? .white : .clear).frame(width: 15, height: 3)
             }
