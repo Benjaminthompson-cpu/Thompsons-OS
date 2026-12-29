@@ -43,23 +43,15 @@ struct DesktopView: View {
         }
     }
 
-    private var wallpaperImageURL: URL? {
-        let source: String
+    private var wallpaperImageName: String {
         switch wallpaper {
-        case "Deep Space":
-            source = "https://images.unsplash.com/photo-1462331940025-496dfbfc7564?auto=format&fit=crop&w=2400&q=90"
-        case "Sakura Garden":
-            source = "https://images.unsplash.com/photo-1490750967868-88aa4486c946?auto=format&fit=crop&w=2400&q=90"
-        case "Emerald Coast":
-            source = "https://images.unsplash.com/photo-1448375240586-882707db888b?auto=format&fit=crop&w=2400&q=90"
-        case "Golden Dunes":
-            source = "https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=2400&q=90"
-        case "Glacier Blue":
-            source = "https://images.unsplash.com/photo-1501785888041-af3ef285b470?auto=format&fit=crop&w=2400&q=90"
-        default:
-            source = "https://images.unsplash.com/photo-1470770841072-f978cf4d019e?auto=format&fit=crop&w=2400&q=90"
+        case "Deep Space": return "deep-space.jpg"
+        case "Sakura Garden": return "sakura-garden.jpg"
+        case "Emerald Coast": return "emerald-coast.jpg"
+        case "Golden Dunes": return "golden-dunes.jpg"
+        case "Glacier Blue": return "glacier-blue.jpg"
+        default: return "aurora-peaks.jpg"
         }
-        return URL(string: source)
     }
 
     private var wallpaperColors: [Color] {
@@ -77,7 +69,7 @@ struct DesktopView: View {
         GeometryReader { geometry in
             let isInnerDisplay = geometry.size.width >= 520
             ZStack {
-            PremiumWallpaper(name: wallpaper, colors: wallpaperColors, imageURL: wallpaperImageURL).ignoresSafeArea()
+            PremiumWallpaper(name: wallpaper, colors: wallpaperColors, imageName: wallpaperImageName).ignoresSafeArea()
             VStack(spacing: 0) {
                 if selectedApp == nil {
                     HStack {
@@ -274,34 +266,29 @@ struct DesktopView: View {
 struct PremiumWallpaper: View {
     let name: String
     let colors: [Color]
-    let imageURL: URL?
+    let imageName: String
 
     var body: some View {
         GeometryReader { proxy in
             let size = proxy.size
             ZStack {
                 LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
-                if let imageURL {
-                    AsyncImage(url: imageURL, transaction: Transaction(animation: .easeInOut(duration: 0.35))) { phase in
-                        switch phase {
-                        case .success(let image):
-                            image.resizable().scaledToFill()
-                        case .empty, .failure:
-                            LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
-                        @unknown default:
-                            LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+                if let image = UIImage(contentsOfFile: Bundle.main.bundleURL
+                    .appendingPathComponent("Wallpapers")
+                    .appendingPathComponent(imageName).path) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: size.width, height: size.height)
+                        .clipped()
+                        .overlay {
+                            LinearGradient(stops: [
+                                .init(color: .black.opacity(0.12), location: 0),
+                                .init(color: .clear, location: 0.34),
+                                .init(color: .black.opacity(0.18), location: 0.68),
+                                .init(color: .black.opacity(0.56), location: 1)
+                            ], startPoint: .top, endPoint: .bottom)
                         }
-                    }
-                    .frame(width: size.width, height: size.height)
-                    .clipped()
-                    .overlay {
-                        LinearGradient(stops: [
-                            .init(color: .black.opacity(0.12), location: 0),
-                            .init(color: .clear, location: 0.34),
-                            .init(color: .black.opacity(0.18), location: 0.68),
-                            .init(color: .black.opacity(0.56), location: 1)
-                        ], startPoint: .top, endPoint: .bottom)
-                    }
                 }
                 Circle().fill(colors[1].opacity(0.52)).frame(width: size.width * 0.72).blur(radius: 48)
                     .offset(x: size.width * 0.30, y: -size.height * 0.28)
