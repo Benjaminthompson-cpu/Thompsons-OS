@@ -37,114 +37,128 @@ struct DesktopView: View {
     }
 
     var body: some View {
-        GeometryReader { geometry in
-            ZStack {
-                LinearGradient(colors: wallpaperColors, startPoint: .topLeading, endPoint: .bottomTrailing).ignoresSafeArea()
-                VStack(spacing: 0) {
-                    HStack {
-                        Image(systemName: "circle.hexagongrid.fill")
-                        Text("Thompsons OS").fontWeight(.semibold)
-                        Spacer()
-                        if showClock { Text(Date.now, style: .time).monospacedDigit() }
-                        Button { showNotifications.toggle() } label: { Image(systemName: "bell.badge").padding(.leading, 8) }
-                        Button { showQuickPanel.toggle() } label: { Image(systemName: "slider.horizontal.3").padding(.leading, 8) }
-                    }
-                    .font(.subheadline).padding(.horizontal, 18).padding(.vertical, 12).background(.ultraThinMaterial)
-
-                    HStack(alignment: .top, spacing: 14) {
-                        VStack(spacing: 18) {
-                            ForEach(["Files", "Browser", "Gallery"], id: \.self) { app in desktopIcon(app) }
-                        }
-                        Spacer()
-                        VStack(spacing: 18) {
-                            ForEach(["Settings", "Terminal", "About"], id: \.self) { app in desktopIcon(app) }
-                        }
-                    }.padding(.horizontal, 22).padding(.top, 24)
+        ZStack {
+            LinearGradient(colors: wallpaperColors, startPoint: .topLeading, endPoint: .bottomTrailing).ignoresSafeArea()
+            VStack(spacing: 0) {
+                HStack {
+                    Image(systemName: "circle.hexagongrid.fill")
+                    Text("Thompsons OS").fontWeight(.semibold)
                     Spacer()
-                    if showLauncher {
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3), spacing: 18) {
-                            ForEach(apps, id: \.self) { app in launcherButton(app) }
-                        }
-                        .padding(20).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 26)).padding(.horizontal, 18)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                    }
-                    HStack(spacing: 18) {
-                        Button { animate { showLauncher.toggle() } } label: {
-                            Image(systemName: "square.grid.2x2.fill").font(.system(size: 22)).frame(width: 54, height: 54).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18))
-                        }
-                        dockButton("folder.fill", app: "Files")
-                        dockButton("globe", app: "Browser")
-                        dockButton("gearshape.fill", app: "Settings")
-                    }
-                    .padding(12).background(.ultraThinMaterial, in: Capsule()).padding(.bottom, 14)
-                }.foregroundStyle(.white)
+                    if showClock { Text(Date.now, style: .time).monospacedDigit() }
+                    Button { showNotifications.toggle() } label: { Image(systemName: "bell.badge").padding(.leading, 8) }
+                    Button { showQuickPanel.toggle() } label: { Image(systemName: "slider.horizontal.3").padding(.leading, 8) }
+                }
+                .font(.subheadline).padding(.horizontal, 18).padding(.vertical, 12).background(.ultraThinMaterial)
 
-                if let app = selectedApp {
-                    Color.black.opacity(0.48).ignoresSafeArea()
-                        .onTapGesture { selectedApp = nil }
-                    VStack(spacing: 0) {
-                        HStack {
-                            Image(systemName: icon(for: app))
-                            Text(app).fontWeight(.semibold)
-                            Spacer()
-                            Button { selectedApp = nil } label: { Image(systemName: "minus.circle.fill").font(.title3) }
-                            Button { selectedApp = nil } label: { Image(systemName: "xmark.circle.fill").font(.title3) }.padding(.leading, 8)
-                        }
-                        .padding(.horizontal, 16).padding(.vertical, 13)
-                        .background(.ultraThinMaterial)
-                        .contentShape(Rectangle())
-                        .gesture(DragGesture().onChanged { value in
-                            windowOffset = CGSize(width: dragStart.width + value.translation.width, height: dragStart.height + value.translation.height)
-                        }.onEnded { _ in dragStart = windowOffset })
+                Group {
+                    if let app = selectedApp {
                         AppWindow(name: app)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(.regularMaterial)
+                            .id(app)
+                    } else {
+                        desktopWorkspace
                     }
-                    .frame(width: geometry.size.width * 0.92, height: geometry.size.height * 0.72)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
-                    .clipShape(RoundedRectangle(cornerRadius: 22))
-                    .overlay(RoundedRectangle(cornerRadius: 22).stroke(.white.opacity(0.25), lineWidth: 1))
-                    .shadow(color: .black.opacity(0.35), radius: 24, y: 12)
-                    .offset(windowOffset)
-                    .transition(.scale.combined(with: .opacity))
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                if showQuickPanel {
-                    VStack(alignment: .leading, spacing: 16) {
-                        HStack { Text("Quick settings").font(.headline); Spacer(); Button { showQuickPanel = false } label: { Image(systemName: "xmark.circle.fill") } }
-                        Toggle("Reduce animations", isOn: $reduceMotion).tint(.cyan)
-                        Text("Wallpaper").font(.subheadline.weight(.semibold))
-                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-                            ForEach(wallpapers, id: \.self) { item in
-                                Button { wallpaper = item } label: {
-                                    HStack { Text(item); Spacer(); if wallpaper == item { Image(systemName: "checkmark") } }
-                                        .font(.caption.weight(.medium)).padding(10)
-                                        .background(wallpaper == item ? .white.opacity(0.22) : .white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
-                                }.buttonStyle(.plain)
-                            }
+                taskbar
+            }
+            .foregroundStyle(.white)
+
+            if showQuickPanel {
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack { Text("Quick settings").font(.headline); Spacer(); Button { showQuickPanel = false } label: { Image(systemName: "xmark.circle.fill") } }
+                    Toggle("Reduce animations", isOn: $reduceMotion).tint(.cyan)
+                    Text("Wallpaper").font(.subheadline.weight(.semibold))
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                        ForEach(wallpapers, id: \.self) { item in
+                            Button { wallpaper = item } label: {
+                                HStack { Text(item); Spacer(); if wallpaper == item { Image(systemName: "checkmark") } }
+                                    .font(.caption.weight(.medium)).padding(10)
+                                    .background(wallpaper == item ? .white.opacity(0.22) : .white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                            }.buttonStyle(.plain)
                         }
-                        HStack {
-                            Label("Recent", systemImage: "clock")
-                            Spacer()
-                            Text(recentApps.isEmpty ? "No recent apps" : recentApps.prefix(3).joined(separator: " · ")).font(.caption).lineLimit(1)
-                        }.foregroundStyle(.secondary)
                     }
-                    .padding(18).foregroundStyle(.white)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22))
-                    .padding(.horizontal, 18).frame(maxHeight: .infinity, alignment: .top).padding(.top, 56)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                    HStack {
+                        Label("Recent", systemImage: "clock")
+                        Spacer()
+                        Text(recentApps.isEmpty ? "No recent apps" : recentApps.prefix(3).joined(separator: " · ")).font(.caption).lineLimit(1)
+                    }.foregroundStyle(.secondary)
                 }
+                .padding(18).foregroundStyle(.white)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22))
+                .padding(.horizontal, 18).frame(maxHeight: .infinity, alignment: .top).padding(.top, 56)
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
 
-                if showNotifications {
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack { Text("Notification centre").font(.headline); Spacer(); Button { showNotifications = false } label: { Image(systemName: "xmark.circle.fill") } }
-                        Label("You're all caught up", systemImage: "checkmark.circle")
-                        Text("App notifications will appear here when supported.").font(.caption).foregroundStyle(.secondary)
-                    }
-                    .padding(18).foregroundStyle(.white)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22))
-                    .padding(.horizontal, 18).frame(maxHeight: .infinity, alignment: .top).padding(.top, 56)
+            if showNotifications {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack { Text("Notification centre").font(.headline); Spacer(); Button { showNotifications = false } label: { Image(systemName: "xmark.circle.fill") } }
+                    Label("You're all caught up", systemImage: "checkmark.circle")
+                    Text("App notifications will appear here when supported.").font(.caption).foregroundStyle(.secondary)
                 }
+                .padding(18).foregroundStyle(.white)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22))
+                .padding(.horizontal, 18).frame(maxHeight: .infinity, alignment: .top).padding(.top, 56)
             }
         }
+    }
+
+    private var desktopWorkspace: some View {
+        VStack {
+            HStack(alignment: .top, spacing: 14) {
+                VStack(spacing: 18) {
+                    ForEach(["Files", "Browser", "Gallery"], id: \.self) { app in desktopIcon(app) }
+                }
+                Spacer()
+                VStack(spacing: 18) {
+                    ForEach(["Settings", "Terminal", "About"], id: \.self) { app in desktopIcon(app) }
+                }
+            }.padding(.horizontal, 22).padding(.top, 24)
+            Spacer()
+            if showLauncher {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3), spacing: 18) {
+                    ForEach(apps, id: \.self) { app in launcherButton(app) }
+                }
+                .padding(20).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 26)).padding(.horizontal, 18)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            Spacer()
+        }
+    }
+
+    private var taskbar: some View {
+        HStack(spacing: 0) {
+            Button {
+                if selectedApp != nil { open(selectedApp!) }
+                else { animate { showLauncher.toggle() } }
+            } label: {
+                Image(systemName: selectedApp == nil ? "square.grid.2x2.fill" : "house.fill")
+                    .font(.system(size: 19, weight: .semibold))
+                    .frame(width: 48, height: 44)
+                    .background(.white.opacity(0.13), in: RoundedRectangle(cornerRadius: 13))
+            }
+            .buttonStyle(.plain)
+            ForEach(apps, id: \.self) { app in
+                Button { open(app) } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: icon(for: app)).font(.system(size: 17))
+                        if selectedApp == app {
+                            Capsule().fill(.white).frame(width: 15, height: 3)
+                        } else {
+                            Capsule().fill(.clear).frame(width: 15, height: 3)
+                        }
+                    }
+                    .frame(maxWidth: .infinity).frame(height: 44)
+                    .background(selectedApp == app ? .white.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 12))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 8).padding(.vertical, 7)
+        .background(.ultraThinMaterial)
+        .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.12)).frame(height: 0.5) }
     }
 
     private func animate(_ action: () -> Void) {
