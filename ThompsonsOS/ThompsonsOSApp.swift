@@ -25,6 +25,14 @@ struct DesktopView: View {
     @State private var windowOffset: CGSize = .zero
     @State private var dragStart: CGSize = .zero
     @State private var recentApps: [String] = []
+    @State private var launcherSearch = ""
+    @State private var showAppSwitcher = false
+    @State private var iconScale = 1.0
+    @State private var showTaskbarLabels = false
+    @State private var desktopLayout = "Adaptive"
+    @State private var wifiEnabled = true
+    @State private var bluetoothEnabled = true
+    @State private var focusEnabled = false
     private let apps = ["Files", "Browser", "Gallery", "Settings", "Terminal", "About"]
     private let wallpapers = ["Aurora Peaks", "Deep Space", "Sakura Garden", "Emerald Coast", "Golden Dunes", "Glacier Blue"]
     private let themes = ["Aurora Glass", "Obsidian", "Ocean Luxe", "Sakura Bloom", "Emerald Isle", "Solar Flare", "Arctic Glow", "Cyber Neon", "Royal Amethyst", "Desert Dusk", "Graphite Pro", "Rose Gold"]
@@ -70,42 +78,44 @@ struct DesktopView: View {
             let isInnerDisplay = geometry.size.width >= 520
             ZStack {
             PremiumWallpaper(name: wallpaper, colors: wallpaperColors, imageName: wallpaperImageName).ignoresSafeArea()
-            Group {
-                if let app = selectedApp {
-                    AppWindow(name: app, onClose: { selectedApp = nil })
+            ZStack {
+                VStack(spacing: 0) {
+                    HStack {
+                        Image(systemName: "circle.hexagongrid.fill")
+                        Text("Thompsons OS").fontWeight(.semibold)
+                        Spacer()
+                        if showClock { Text(Date.now, style: .time).monospacedDigit() }
+                        Button { showNotifications.toggle(); showQuickPanel = false } label: { Image(systemName: "bell.badge").padding(.leading, 8) }
+                        Button { showQuickPanel.toggle(); showNotifications = false } label: { Image(systemName: "slider.horizontal.3").padding(.leading, 8) }
+                    }
+                    .font(.subheadline).padding(.horizontal, 18).padding(.vertical, 12).background(.ultraThinMaterial)
+                    desktopWorkspace(isInnerDisplay: isInnerDisplay)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    taskbar(isInnerDisplay: isInnerDisplay)
+                }
+                ForEach(apps, id: \\.self) { app in
+                    AppWindow(name: app, onClose: { if selectedApp == app { selectedApp = nil } })
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(Color(uiColor: .systemBackground))
-                        .id(app)
+                        .opacity(selectedApp == app ? 1 : 0)
+                        .allowsHitTesting(selectedApp == app)
+                        .accessibilityHidden(selectedApp != app)
+                        .zIndex(selectedApp == app ? 2 : 0)
                         .ignoresSafeArea()
                         .overlay(alignment: .bottom) {
-                            taskbar(isInnerDisplay: isInnerDisplay)
-                                .padding(.bottom, 8)
+                            if selectedApp == app { taskbar(isInnerDisplay: isInnerDisplay).padding(.bottom, 8) }
                         }
-                } else {
-                    VStack(spacing: 0) {
-                        HStack {
-                            Image(systemName: "circle.hexagongrid.fill")
-                            Text("Thompsons OS").fontWeight(.semibold)
-                            Spacer()
-                            if showClock { Text(Date.now, style: .time).monospacedDigit() }
-                            Button { showNotifications.toggle() } label: { Image(systemName: "bell.badge").padding(.leading, 8) }
-                            Button { showQuickPanel.toggle() } label: { Image(systemName: "slider.horizontal.3").padding(.leading, 8) }
-                        }
-                        .font(.subheadline).padding(.horizontal, 18).padding(.vertical, 12).background(.ultraThinMaterial)
-
-                        desktopWorkspace(isInnerDisplay: isInnerDisplay)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                        taskbar(isInnerDisplay: isInnerDisplay)
-                    }
                 }
             }
             .foregroundStyle(.white)
 
-            if showQuickPanel && selectedApp == nil {
+            if showQuickPanel {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack { Text("Quick settings").font(.headline); Spacer(); Button { showQuickPanel = false } label: { Image(systemName: "xmark.circle.fill") } }
                     Toggle("Reduce animations", isOn: $reduceMotion).tint(.cyan)
+                    Toggle("Wi-Fi", isOn: $wifiEnabled).tint(.cyan)
+                    Toggle("Bluetooth", isOn: $bluetoothEnabled).tint(.cyan)
+                    Toggle("Focus mode", isOn: $focusEnabled).tint(.cyan)
                     Text("Wallpaper").font(.subheadline.weight(.semibold))
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
                         ForEach(wallpapers, id: \.self) { item in
@@ -116,6 +126,15 @@ struct DesktopView: View {
                             }.buttonStyle(.plain)
                         }
                     }
+                    Divider().overlay(.white.opacity(0.15))
+                    Text("Personalisation").font(.subheadline.weight(.semibold))
+                    Picker("Desktop layout", selection: $desktopLayout) {
+                        Text("Adaptive").tag("Adaptive")
+                        Text("Compact").tag("Compact")
+                        Text("Spacious").tag("Spacious")
+                    }.pickerStyle(.segmented)
+                    HStack { Text("Icon size"); Slider(value: $iconScale, in: 0.75...1.35, step: 0.05) }
+                    Toggle("Taskbar app labels", isOn: $showTaskbarLabels).tint(.cyan)
                     HStack {
                         Label("Recent", systemImage: "clock")
                         Spacer()
@@ -128,15 +147,36 @@ struct DesktopView: View {
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
 
-            if showNotifications && selectedApp == nil {
-                VStack(alignment: .leading, spacing: 12) {
+            if showNotifications {
+                VStack(alignment: .leading, spacing: 14) {
                     HStack { Text("Notification centre").font(.headline); Spacer(); Button { showNotifications = false } label: { Image(systemName: "xmark.circle.fill") } }
-                    Label("You're all caught up", systemImage: "checkmark.circle")
-                    Text("App notifications will appear here when supported.").font(.caption).foregroundStyle(.secondary)
+                    HStack(spacing: 10) {
+                        Image(systemName: "checkmark.circle.fill").font(.title2).foregroundStyle(.green)
+                        VStack(alignment: .leading, spacing: 2) { Text("You're all caught up").font(.subheadline.weight(.semibold)); Text("No new notifications").font(.caption).foregroundStyle(.secondary) }
+                    }.padding(12).frame(maxWidth: .infinity, alignment: .leading).background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 13))
+                    Text("Recent apps").font(.subheadline.weight(.semibold))
+                    ForEach(recentApps.prefix(4), id: \\.self) { app in
+                        Button { open(app); showNotifications = false } label: { Label(app, systemImage: icon(for: app)).frame(maxWidth: .infinity, alignment: .leading) }.buttonStyle(.plain)
+                    }
+                    if recentApps.isEmpty { Text("Apps you open will appear here.").font(.caption).foregroundStyle(.secondary) }
                 }
                 .padding(18).foregroundStyle(.white)
                 .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22))
                 .padding(.horizontal, 18).frame(maxHeight: .infinity, alignment: .top).padding(.top, 56)
+            }
+            if showAppSwitcher {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack { Text("App switcher").font(.headline); Spacer(); Button { showAppSwitcher = false } label: { Image(systemName: "xmark.circle.fill") } }
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                        ForEach(recentApps, id: \\.self) { app in
+                            Button { open(app); showAppSwitcher = false } label: {
+                                VStack(spacing: 9) { Image(systemName: icon(for: app)).font(.system(size: 25)); Text(app).font(.subheadline.weight(.medium)); Text(selectedApp == app ? "Open now" : "Switch to app").font(.caption2).foregroundStyle(.secondary) }
+                                    .frame(maxWidth: .infinity).padding(16).background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 15))
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                    if recentApps.isEmpty { Text("Open an app to add it to the switcher.").font(.caption).foregroundStyle(.secondary) }
+                }.padding(18).foregroundStyle(.white).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22)).padding(.horizontal, 18).frame(maxHeight: .infinity, alignment: .top).padding(.top, 56)
             }
             }
         }
@@ -146,10 +186,10 @@ struct DesktopView: View {
     private func desktopWorkspace(isInnerDisplay: Bool) -> some View {
         VStack {
             if isInnerDisplay {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 26), count: 3), spacing: 28) {
-                    ForEach(apps, id: \.self) { app in desktopIcon(app, large: true) }
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: desktopLayout == "Compact" ? 14 : 26), count: desktopLayout == "Compact" ? 4 : (desktopLayout == "Spacious" ? 2 : 3)), spacing: desktopLayout == "Spacious" ? 36 : 22) {
+                    ForEach(apps, id: \\.self) { app in desktopIcon(app, large: true) }
                 }
-                .padding(.horizontal, 38).padding(.top, 36)
+                .padding(.horizontal, desktopLayout == "Spacious" ? 48 : 26).padding(.top, 28)
             } else {
                 HStack(alignment: .top, spacing: 14) {
                     VStack(spacing: 18) {
@@ -163,10 +203,20 @@ struct DesktopView: View {
             }
             Spacer()
             if showLauncher {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: isInnerDisplay ? 4 : 3), spacing: 18) {
-                    ForEach(apps, id: \.self) { app in launcherButton(app, large: isInnerDisplay) }
+                VStack(spacing: 14) {
+                    HStack { Image(systemName: "magnifyingglass").foregroundStyle(.secondary); TextField("Search apps", text: $launcherSearch).textInputAutocapitalization(.never).autocorrectionDisabled(); if !launcherSearch.isEmpty { Button { launcherSearch = "" } label: { Image(systemName: "xmark.circle.fill") } } }
+                        .padding(11).background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
+                    Text(launcherSearch.isEmpty ? "Pinned apps" : "Search results").font(.caption.weight(.semibold)).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: isInnerDisplay ? 4 : 3), spacing: 14) {
+                        ForEach(apps.filter { launcherSearch.isEmpty || $0.localizedCaseInsensitiveContains(launcherSearch) }, id: \\.self) { app in launcherButton(app, large: isInnerDisplay) }
+                    }
+                    if !recentApps.isEmpty {
+                        Divider().overlay(.white.opacity(0.15))
+                        Text("Recently opened").font(.caption.weight(.semibold)).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                        HStack { ForEach(recentApps.prefix(4), id: \\.self) { app in Button { open(app) } label: { Label(app, systemImage: icon(for: app)).font(.caption).lineLimit(1) }.buttonStyle(.plain) } }
+                    }
                 }
-                .padding(isInnerDisplay ? 28 : 20).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 26)).padding(.horizontal, 18)
+                .padding(isInnerDisplay ? 22 : 16).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 26)).padding(.horizontal, 18)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             Spacer()
@@ -177,7 +227,7 @@ struct DesktopView: View {
         HStack(spacing: isInnerDisplay ? 8 : 3) {
             Button {
                 if selectedApp != nil { selectedApp = nil }
-                else { animate { showLauncher.toggle() } }
+                else { animate { showLauncher.toggle(); launcherSearch = "" } }
             } label: {
                 Image(systemName: selectedApp == nil ? "square.grid.2x2.fill" : "house.fill")
                     .font(.system(size: isInnerDisplay ? 21 : 18, weight: .semibold))
@@ -185,8 +235,11 @@ struct DesktopView: View {
                     .background(.white.opacity(0.13), in: RoundedRectangle(cornerRadius: 13))
             }
             .buttonStyle(.plain)
+            Button { showAppSwitcher.toggle(); showLauncher = false; showQuickPanel = false; showNotifications = false } label: {
+                Image(systemName: "rectangle.stack.fill").font(.system(size: isInnerDisplay ? 18 : 16)).frame(width: isInnerDisplay ? 42 : 34, height: 44).background(showAppSwitcher ? .white.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 12))
+            }.buttonStyle(.plain)
             if isInnerDisplay {
-                ForEach(apps, id: \.self) { app in taskbarAppButton(app, large: true) }
+                ForEach(apps, id: \\.self) { app in taskbarAppButton(app, large: true) }
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 3) {
@@ -215,7 +268,7 @@ struct DesktopView: View {
         Button { open(app) } label: {
             VStack(spacing: large ? 10 : 6) {
                 Image(systemName: icon(for: app))
-                    .font(.system(size: large ? 32 : 23))
+                    .font(.system(size: (large ? 32 : 23) * iconScale))
                     .frame(width: large ? 76 : 54, height: large ? 76 : 54)
                     .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: large ? 21 : 16))
                 Text(app).font(large ? .subheadline : .caption).shadow(color: .black.opacity(0.7), radius: 3)
@@ -235,7 +288,8 @@ struct DesktopView: View {
     private func taskbarAppButton(_ app: String, large: Bool) -> some View {
         Button { open(app) } label: {
             VStack(spacing: 3) {
-                Image(systemName: icon(for: app)).font(.system(size: large ? 20 : 17))
+                Image(systemName: icon(for: app)).font(.system(size: (large ? 20 : 17) * iconScale))
+                if showTaskbarLabels { Text(app).font(.system(size: 8)).lineLimit(1) }
                 Capsule().fill(selectedApp == app ? .white : .clear).frame(width: 15, height: 3)
             }
             .frame(maxWidth: large ? .infinity : 46).frame(height: 44)
