@@ -37,7 +37,9 @@ struct DesktopView: View {
     }
 
     var body: some View {
-        ZStack {
+        GeometryReader { geometry in
+            let isInnerDisplay = geometry.size.width >= 520
+            ZStack {
             LinearGradient(colors: wallpaperColors, startPoint: .topLeading, endPoint: .bottomTrailing).ignoresSafeArea()
             VStack(spacing: 0) {
                 if selectedApp == nil {
@@ -59,12 +61,12 @@ struct DesktopView: View {
                             .background(Color(uiColor: .systemBackground))
                             .id(app)
                     } else {
-                        desktopWorkspace
+                        desktopWorkspace(isInnerDisplay: isInnerDisplay)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                taskbar
+                taskbar(isInnerDisplay: isInnerDisplay)
             }
             .foregroundStyle(.white)
 
@@ -104,58 +106,60 @@ struct DesktopView: View {
                 .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22))
                 .padding(.horizontal, 18).frame(maxHeight: .infinity, alignment: .top).padding(.top, 56)
             }
+            }
         }
     }
 
-    private var desktopWorkspace: some View {
+    private func desktopWorkspace(isInnerDisplay: Bool) -> some View {
         VStack {
-            HStack(alignment: .top, spacing: 14) {
-                VStack(spacing: 18) {
-                    ForEach(["Files", "Browser", "Gallery"], id: \.self) { app in desktopIcon(app) }
+            if isInnerDisplay {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 26), count: 3), spacing: 28) {
+                    ForEach(apps, id: \.self) { app in desktopIcon(app, large: true) }
                 }
-                Spacer()
-                VStack(spacing: 18) {
-                    ForEach(["Settings", "Terminal", "About"], id: \.self) { app in desktopIcon(app) }
-                }
-            }.padding(.horizontal, 22).padding(.top, 24)
+                .padding(.horizontal, 38).padding(.top, 36)
+            } else {
+                HStack(alignment: .top, spacing: 14) {
+                    VStack(spacing: 18) {
+                        ForEach(["Files", "Browser", "Gallery"], id: \.self) { app in desktopIcon(app) }
+                    }
+                    Spacer()
+                    VStack(spacing: 18) {
+                        ForEach(["Settings", "Terminal", "About"], id: \.self) { app in desktopIcon(app) }
+                    }
+                }.padding(.horizontal, 22).padding(.top, 24)
+            }
             Spacer()
             if showLauncher {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3), spacing: 18) {
-                    ForEach(apps, id: \.self) { app in launcherButton(app) }
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: isInnerDisplay ? 4 : 3), spacing: 18) {
+                    ForEach(apps, id: \.self) { app in launcherButton(app, large: isInnerDisplay) }
                 }
-                .padding(20).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 26)).padding(.horizontal, 18)
+                .padding(isInnerDisplay ? 28 : 20).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 26)).padding(.horizontal, 18)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             Spacer()
         }
     }
 
-    private var taskbar: some View {
-        HStack(spacing: 0) {
+    private func taskbar(isInnerDisplay: Bool) -> some View {
+        HStack(spacing: isInnerDisplay ? 8 : 3) {
             Button {
                 if selectedApp != nil { selectedApp = nil }
                 else { animate { showLauncher.toggle() } }
             } label: {
                 Image(systemName: selectedApp == nil ? "square.grid.2x2.fill" : "house.fill")
-                    .font(.system(size: 19, weight: .semibold))
-                    .frame(width: 48, height: 44)
+                    .font(.system(size: isInnerDisplay ? 21 : 18, weight: .semibold))
+                    .frame(width: isInnerDisplay ? 58 : 43, height: 44)
                     .background(.white.opacity(0.13), in: RoundedRectangle(cornerRadius: 13))
             }
             .buttonStyle(.plain)
-            ForEach(apps, id: \.self) { app in
-                Button { open(app) } label: {
-                    VStack(spacing: 3) {
-                        Image(systemName: icon(for: app)).font(.system(size: 17))
-                        if selectedApp == app {
-                            Capsule().fill(.white).frame(width: 15, height: 3)
-                        } else {
-                            Capsule().fill(.clear).frame(width: 15, height: 3)
-                        }
+            if isInnerDisplay {
+                ForEach(apps, id: \.self) { app in taskbarAppButton(app, large: true) }
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 3) {
+                        ForEach(apps, id: \.self) { app in taskbarAppButton(app, large: false) }
                     }
-                    .frame(maxWidth: .infinity).frame(height: 44)
-                    .background(selectedApp == app ? .white.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 12))
                 }
-                .buttonStyle(.plain)
             }
         }
         .padding(.horizontal, 8).padding(.vertical, 7)
@@ -174,20 +178,35 @@ struct DesktopView: View {
         windowOffset = .zero
         dragStart = .zero
     }
-    private func desktopIcon(_ app: String) -> some View {
+    private func desktopIcon(_ app: String, large: Bool = false) -> some View {
         Button { open(app) } label: {
-            VStack(spacing: 6) {
-                Image(systemName: icon(for: app)).font(.system(size: 23)).frame(width: 54, height: 54).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
-                Text(app).font(.caption).shadow(color: .black.opacity(0.7), radius: 3)
-            }.frame(width: 66)
+            VStack(spacing: large ? 10 : 6) {
+                Image(systemName: icon(for: app))
+                    .font(.system(size: large ? 32 : 23))
+                    .frame(width: large ? 76 : 54, height: large ? 76 : 54)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: large ? 21 : 16))
+                Text(app).font(large ? .subheadline : .caption).shadow(color: .black.opacity(0.7), radius: 3)
+            }.frame(maxWidth: .infinity)
         }.buttonStyle(.plain)
     }
-    private func launcherButton(_ app: String) -> some View {
+    private func launcherButton(_ app: String, large: Bool = false) -> some View {
         Button { open(app) } label: {
             VStack(spacing: 8) {
-                Image(systemName: icon(for: app)).font(.system(size: 25)).frame(width: 58, height: 58).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 17))
-                Text(app).font(.caption)
+                Image(systemName: icon(for: app)).font(.system(size: large ? 31 : 25))
+                    .frame(width: large ? 70 : 58, height: large ? 70 : 58)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 17))
+                Text(app).font(large ? .subheadline : .caption)
             }.frame(maxWidth: .infinity)
+        }.buttonStyle(.plain)
+    }
+    private func taskbarAppButton(_ app: String, large: Bool) -> some View {
+        Button { open(app) } label: {
+            VStack(spacing: 3) {
+                Image(systemName: icon(for: app)).font(.system(size: large ? 20 : 17))
+                Capsule().fill(selectedApp == app ? .white : .clear).frame(width: 15, height: 3)
+            }
+            .frame(maxWidth: large ? .infinity : 46).frame(height: 44)
+            .background(selectedApp == app ? .white.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 12))
         }.buttonStyle(.plain)
     }
     private func dockButton(_ symbol: String, app: String) -> some View {
