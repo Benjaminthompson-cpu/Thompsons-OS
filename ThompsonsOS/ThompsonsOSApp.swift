@@ -670,7 +670,7 @@ struct YouTubePanel: View {
 
 struct FlixedPanel: View {
     var body: some View {
-        WebView(address: "https://flixed.to", reloadID: UUID())
+        WebView(address: "https://testflight.apple.com/join/SVRvtyk1", reloadID: UUID())
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(uiColor: .systemBackground))
     }
