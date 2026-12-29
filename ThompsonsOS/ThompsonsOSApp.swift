@@ -91,7 +91,7 @@ struct DesktopView: View {
                     .font(.subheadline).padding(.horizontal, 18).padding(.vertical, 12).background(.ultraThinMaterial)
                     desktopWorkspace(isInnerDisplay: isInnerDisplay)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    taskbar(isInnerDisplay: isInnerDisplay)
+                    if selectedApp == nil { taskbar(isInnerDisplay: isInnerDisplay) }
                 }
                 ForEach(apps, id: \.self) { app in
                     AppWindow(name: app, onClose: { if selectedApp == app { selectedApp = nil } })
