@@ -131,7 +131,7 @@ struct DesktopView: View {
     private var taskbar: some View {
         HStack(spacing: 0) {
             Button {
-                if selectedApp != nil { open(selectedApp!) }
+                if selectedApp != nil { selectedApp = nil }
                 else { animate { showLauncher.toggle() } }
             } label: {
                 Image(systemName: selectedApp == nil ? "square.grid.2x2.fill" : "house.fill")
