@@ -115,6 +115,8 @@ struct DesktopView: View {
                         }
                 }
             }
+            .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
+            .clipped()
             .foregroundStyle(.white)
             .overlay {
                 TapNavigationGesture(
@@ -528,8 +530,9 @@ struct AppWindow: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color(uiColor: .systemBackground))
+        .ignoresSafeArea(.container, edges: [.top, .bottom])
     }
 }
 
