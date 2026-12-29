@@ -212,6 +212,7 @@ struct AppSheet: Identifiable {
 
 struct AppWindow: View {
     let name: String
+
     var body: some View {
         NavigationStack {
             Group {
@@ -224,9 +225,14 @@ struct AppWindow: View {
                 default: AboutPanel()
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(uiColor: .systemBackground))
             .navigationTitle(name)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .navigationBar)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(uiColor: .systemBackground))
     }
 }
 
