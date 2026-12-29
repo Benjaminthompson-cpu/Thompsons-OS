@@ -208,9 +208,20 @@ struct DesktopView: View {
             if showNotifications {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack { Text("Notification centre").font(.headline); Spacer(); Button { showNotifications = false } label: { Image(systemName: "xmark.circle.fill") } }
-                    HStack(spacing: 10) {
-                        Image(systemName: "checkmark.circle.fill").font(.title2).foregroundStyle(.green)
-                        VStack(alignment: .leading, spacing: 2) { Text("You're all caught up").font(.subheadline.weight(.semibold)); Text("No new notifications").font(.caption).foregroundStyle(.secondary) }
+                    VStack(alignment: .leading, spacing: 10) {
+                        Label("Notification centre", systemImage: "bell.badge.fill").font(.subheadline.weight(.semibold))
+                        Text("Your Thompsons OS activity and quick actions appear here. iOS push notifications are not mirrored into this panel.")
+                            .font(.caption).foregroundStyle(.secondary)
+                        HStack {
+                            Label("Vault protection", systemImage: "lock.shield")
+                            Spacer()
+                            Text(vaultEnabled ? "Enabled" : "Disabled").font(.caption.weight(.semibold)).foregroundStyle(vaultEnabled ? .green : .secondary)
+                        }
+                        HStack {
+                            Label("Display", systemImage: "sun.max")
+                            Spacer()
+                            Text(showClock ? "Clock on" : "Clock off").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        }
                     }.padding(12).frame(maxWidth: .infinity, alignment: .leading).background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 13))
                     Text("Recent apps").font(.subheadline.weight(.semibold))
                     ForEach(recentApps.prefix(4), id: \.self) { app in
