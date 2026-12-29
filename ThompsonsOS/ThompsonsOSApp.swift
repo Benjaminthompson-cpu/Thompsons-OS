@@ -82,6 +82,9 @@ struct DesktopView: View {
             PremiumWallpaper(name: wallpaper, colors: wallpaperColors, imageName: wallpaperImageName).ignoresSafeArea()
             ZStack {
                 VStack(spacing: 0) {
+                    if selectedApp == nil { taskbar(isInnerDisplay: isInnerDisplay) }
+                    desktopWorkspace(isInnerDisplay: isInnerDisplay)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                     HStack {
                         Image(systemName: "circle.hexagongrid.fill")
                         Text("Thompsons OS").fontWeight(.semibold)
@@ -91,9 +94,6 @@ struct DesktopView: View {
                         Button { showQuickPanel.toggle(); showNotifications = false } label: { Image(systemName: "slider.horizontal.3").padding(.leading, 8) }
                     }
                     .font(.subheadline).padding(.horizontal, 18).padding(.vertical, 12).background(.ultraThinMaterial)
-                    desktopWorkspace(isInnerDisplay: isInnerDisplay)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    if selectedApp == nil { taskbar(isInnerDisplay: isInnerDisplay) }
                 }
                 ForEach(apps, id: \.self) { app in
                     AppWindow(name: app, onClose: { if selectedApp == app { selectedApp = nil } })
@@ -117,7 +117,7 @@ struct DesktopView: View {
             }
             .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
             .clipped()
-            .simultaneousGesture(TapGesture(count: 2).onEnded {
+            .simultaneousGesture(TapGesture(count: 3).onEnded {
                 if selectedApp != nil { selectedApp = nil }
             })
             .foregroundStyle(.white)
