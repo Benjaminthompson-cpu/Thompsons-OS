@@ -14,8 +14,8 @@ struct ThompsonsOSApp: App {
 }
 
 struct DesktopView: View {
-    @AppStorage("thompsonsWallpaper") private var wallpaper = "Midnight"
-    @AppStorage("thompsonsTheme") private var theme = "Aurora"
+    @AppStorage("thompsonsWallpaper") private var wallpaper = "Aurora Peaks"
+    @AppStorage("thompsonsTheme") private var theme = "Aurora Glass"
     @AppStorage("thompsonsShowClock") private var showClock = true
     @AppStorage("thompsonsReduceMotion") private var reduceMotion = false
     @State private var showLauncher = false
@@ -26,26 +26,31 @@ struct DesktopView: View {
     @State private var dragStart: CGSize = .zero
     @State private var recentApps: [String] = []
     private let apps = ["Files", "Browser", "Gallery", "Settings", "Terminal", "About"]
-    private let wallpapers = ["Midnight", "Ocean", "Violet", "Sunset"]
-    private let themes = ["Aurora", "Ocean", "Sakura", "Emerald", "Sunset Gold", "Graphite"]
+    private let wallpapers = ["Aurora Peaks", "Deep Space", "Sakura Garden", "Emerald Coast", "Golden Dunes", "Glacier Blue"]
+    private let themes = ["Aurora Glass", "Obsidian", "Ocean Luxe", "Sakura Bloom", "Emerald Isle", "Solar Flare", "Arctic Glow", "Cyber Neon", "Royal Amethyst", "Desert Dusk", "Graphite Pro", "Rose Gold"]
 
     private var themeAccent: Color {
         switch theme {
-        case "Ocean": return Color(red: 0.20, green: 0.72, blue: 0.95)
-        case "Sakura": return Color(red: 1.00, green: 0.48, blue: 0.68)
-        case "Emerald": return Color(red: 0.22, green: 0.82, blue: 0.58)
-        case "Sunset Gold": return Color(red: 1.00, green: 0.67, blue: 0.25)
-        case "Graphite": return Color(red: 0.72, green: 0.76, blue: 0.82)
-        default: return Color(red: 0.48, green: 0.55, blue: 1.00)
+        case "Obsidian", "Graphite Pro": return Color(red: 0.72, green: 0.78, blue: 0.88)
+        case "Ocean Luxe": return Color(red: 0.20, green: 0.78, blue: 0.96)
+        case "Sakura Bloom", "Rose Gold": return Color(red: 1.00, green: 0.48, blue: 0.70)
+        case "Emerald Isle": return Color(red: 0.20, green: 0.86, blue: 0.62)
+        case "Solar Flare", "Desert Dusk": return Color(red: 1.00, green: 0.67, blue: 0.28)
+        case "Arctic Glow": return Color(red: 0.48, green: 0.86, blue: 1.00)
+        case "Cyber Neon": return Color(red: 0.76, green: 0.36, blue: 1.00)
+        case "Royal Amethyst": return Color(red: 0.68, green: 0.48, blue: 1.00)
+        default: return Color(red: 0.42, green: 0.76, blue: 1.00)
         }
     }
 
     private var wallpaperColors: [Color] {
         switch wallpaper {
-        case "Ocean": return [Color(red: 0.02, green: 0.20, blue: 0.32), Color(red: 0.02, green: 0.42, blue: 0.48), .black]
-        case "Violet": return [Color(red: 0.20, green: 0.08, blue: 0.35), Color(red: 0.40, green: 0.16, blue: 0.48), .black]
-        case "Sunset": return [Color(red: 0.38, green: 0.12, blue: 0.10), Color(red: 0.55, green: 0.25, blue: 0.20), .black]
-        default: return [Color(red: 0.07, green: 0.10, blue: 0.20), Color(red: 0.18, green: 0.12, blue: 0.30), .black]
+        case "Deep Space": return [Color(red: 0.02, green: 0.03, blue: 0.13), Color(red: 0.12, green: 0.08, blue: 0.30), Color(red: 0.01, green: 0.02, blue: 0.08)]
+        case "Sakura Garden": return [Color(red: 0.20, green: 0.05, blue: 0.17), Color(red: 0.48, green: 0.12, blue: 0.28), Color(red: 0.08, green: 0.03, blue: 0.12)]
+        case "Emerald Coast": return [Color(red: 0.01, green: 0.16, blue: 0.15), Color(red: 0.02, green: 0.42, blue: 0.36), Color(red: 0.01, green: 0.07, blue: 0.10)]
+        case "Golden Dunes": return [Color(red: 0.24, green: 0.09, blue: 0.05), Color(red: 0.68, green: 0.32, blue: 0.12), Color(red: 0.12, green: 0.04, blue: 0.04)]
+        case "Glacier Blue": return [Color(red: 0.03, green: 0.12, blue: 0.24), Color(red: 0.10, green: 0.42, blue: 0.58), Color(red: 0.02, green: 0.06, blue: 0.16)]
+        default: return [Color(red: 0.04, green: 0.09, blue: 0.24), Color(red: 0.12, green: 0.32, blue: 0.48), Color(red: 0.02, green: 0.04, blue: 0.14)]
         }
     }
 
@@ -53,7 +58,7 @@ struct DesktopView: View {
         GeometryReader { geometry in
             let isInnerDisplay = geometry.size.width >= 520
             ZStack {
-            LinearGradient(colors: wallpaperColors, startPoint: .topLeading, endPoint: .bottomTrailing).ignoresSafeArea()
+            PremiumWallpaper(name: wallpaper, colors: wallpaperColors).ignoresSafeArea()
             VStack(spacing: 0) {
                 if selectedApp == nil {
                     HStack {
@@ -229,16 +234,94 @@ struct DesktopView: View {
         }.buttonStyle(.plain)
     }
     private func icon(for app: String) -> String {
-        switch app {
-        case "Files": return "folder.fill"
-        case "Browser": return "globe"
-        case "Gallery": return "photo.on.rectangle"
-        case "Settings": return "gearshape.fill"
-        case "Terminal": return "terminal.fill"
-        default: return "info.circle.fill"
+        switch theme {
+        case "Cyber Neon":
+            switch app { case "Files": return "externaldrive.fill"; case "Browser": return "network"; case "Gallery": return "sparkles.rectangle.stack.fill"; case "Settings": return "slider.horizontal.3"; case "Terminal": return "chevron.left.forwardslash.chevron.right"; default: return "atom" }
+        case "Sakura Bloom", "Rose Gold":
+            switch app { case "Files": return "folder.circle.fill"; case "Browser": return "safari.fill"; case "Gallery": return "photo.artframe"; case "Settings": return "gearshape.2.fill"; case "Terminal": return "curlybraces"; default: return "heart.text.square.fill" }
+        case "Emerald Isle":
+            switch app { case "Files": return "leaf.fill"; case "Browser": return "globe.europe.africa.fill"; case "Gallery": return "mountain.2.fill"; case "Settings": return "switch.2"; case "Terminal": return "terminal.fill"; default: return "info.square.fill" }
+        case "Solar Flare", "Desert Dusk":
+            switch app { case "Files": return "archivebox.fill"; case "Browser": return "safari.fill"; case "Gallery": return "sun.horizon.fill"; case "Settings": return "sun.max.fill"; case "Terminal": return "command"; default: return "sparkle" }
+        case "Arctic Glow", "Ocean Luxe":
+            switch app { case "Files": return "shippingbox.fill"; case "Browser": return "globe.americas.fill"; case "Gallery": return "water.waves"; case "Settings": return "gearshape.fill"; case "Terminal": return "chevron.left.forwardslash.chevron.right"; default: return "info.circle.fill" }
+        case "Royal Amethyst":
+            switch app { case "Files": return "folder.badge.gearshape"; case "Browser": return "globe"; case "Gallery": return "sparkles"; case "Settings": return "gearshape.2"; case "Terminal": return "terminal"; default: return "crown.fill" }
+        default:
+            switch app { case "Files": return "folder.fill"; case "Browser": return "globe"; case "Gallery": return "photo.on.rectangle"; case "Settings": return "gearshape.fill"; case "Terminal": return "terminal.fill"; default: return "info.circle.fill" }
         }
     }
 }
+struct PremiumWallpaper: View {
+    let name: String
+    let colors: [Color]
+
+    var body: some View {
+        GeometryReader { proxy in
+            let size = proxy.size
+            ZStack {
+                LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+                Circle().fill(colors[1].opacity(0.52)).frame(width: size.width * 0.72).blur(radius: 48)
+                    .offset(x: size.width * 0.30, y: -size.height * 0.28)
+                Circle().fill(colors[0].opacity(0.62)).frame(width: size.width * 0.58).blur(radius: 42)
+                    .offset(x: -size.width * 0.34, y: size.height * 0.22)
+                Canvas { context, canvasSize in
+                    if name == "Deep Space" || name == "Aurora Peaks" || name == "Glacier Blue" {
+                        for i in 0..<95 {
+                            let x = CGFloat((i * 73 + 19) % 997) / 997 * canvasSize.width
+                            let y = CGFloat((i * 137 + 41) % 991) / 991 * canvasSize.height
+                            let d: CGFloat = i % 9 == 0 ? 2.4 : 1.1
+                            context.fill(Path(ellipseIn: CGRect(x: x, y: y, width: d, height: d)), with: .color(.white.opacity(i % 9 == 0 ? 0.72 : 0.30)))
+                        }
+                    }
+                    if name == "Aurora Peaks" || name == "Glacier Blue" {
+                        for band in 0..<4 {
+                            var aurora = Path()
+                            let y = canvasSize.height * (0.22 + CGFloat(band) * 0.055)
+                            aurora.move(to: CGPoint(x: 0, y: y))
+                            aurora.addCurve(to: CGPoint(x: canvasSize.width, y: y - 18), control1: CGPoint(x: canvasSize.width * 0.28, y: y - 90 - CGFloat(band * 8)), control2: CGPoint(x: canvasSize.width * 0.68, y: y + 70))
+                            context.stroke(aurora, with: .color([Color.cyan, Color.mint, Color.teal, Color.purple][band].opacity(0.20)), style: StrokeStyle(lineWidth: 24 - CGFloat(band * 3), lineCap: .round))
+                        }
+                    }
+                    if name == "Sakura Garden" {
+                        for i in 0..<38 {
+                            let x = CGFloat((i * 83 + 17) % 991) / 991 * canvasSize.width
+                            let y = CGFloat((i * 127 + 29) % 983) / 983 * canvasSize.height
+                            context.fill(Path(ellipseIn: CGRect(x: x, y: y, width: 5, height: 9)), with: .color(Color.pink.opacity(0.22)))
+                        }
+                    }
+                    if name == "Emerald Coast" || name == "Golden Dunes" {
+                        for band in 0..<5 {
+                            var wave = Path()
+                            let y = canvasSize.height * (0.56 + CGFloat(band) * 0.075)
+                            wave.move(to: CGPoint(x: 0, y: y))
+                            wave.addCurve(to: CGPoint(x: canvasSize.width, y: y + 12), control1: CGPoint(x: canvasSize.width * 0.32, y: y - 34), control2: CGPoint(x: canvasSize.width * 0.68, y: y + 36))
+                            context.stroke(wave, with: .color(.white.opacity(0.09)), lineWidth: 2)
+                        }
+                    }
+                }
+                VStack {
+                    Spacer()
+                    HStack(alignment: .bottom, spacing: -18) {
+                        mountain(height: size.height * 0.28, color: colors[2].opacity(0.48), width: size.width * 0.76)
+                        mountain(height: size.height * 0.38, color: colors[0].opacity(0.70), width: size.width * 0.78).offset(y: 18)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }
+                LinearGradient(colors: [.clear, .black.opacity(0.12), .black.opacity(0.34)], startPoint: .center, endPoint: .bottom)
+            }
+            .frame(width: size.width, height: size.height)
+            .clipped()
+        }
+    }
+
+    private func mountain(height: CGFloat, color: Color, width: CGFloat) -> some View {
+        UnevenRoundedRectangle(topLeadingRadius: height * 0.45, bottomLeadingRadius: 0, bottomTrailingRadius: 0, topTrailingRadius: height * 0.30)
+            .fill(LinearGradient(colors: [color.opacity(0.55), color], startPoint: .top, endPoint: .bottom))
+            .frame(width: width, height: height)
+            .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.06)).frame(height: 1) }
+    }
+}
+
 struct AppSheet: Identifiable {
     let name: String
     var id: String { name }
@@ -468,7 +551,7 @@ struct SettingsPanel: View {
     @AppStorage("thompsonsWallpaper") private var wallpaper = "Midnight"
     @AppStorage("thompsonsTheme") private var theme = "Aurora"
 
-    private let themes = ["Aurora", "Ocean", "Sakura", "Emerald", "Sunset Gold", "Graphite"]
+    private let themes = ["Aurora Glass", "Obsidian", "Ocean Luxe", "Sakura Bloom", "Emerald Isle", "Solar Flare", "Arctic Glow", "Cyber Neon", "Royal Amethyst", "Desert Dusk", "Graphite Pro", "Rose Gold"]
 
     var body: some View {
         Form {
@@ -484,7 +567,7 @@ struct SettingsPanel: View {
                 Text("Changes the accent colour across the desktop and built-in apps.")
                     .font(.caption).foregroundStyle(.secondary)
                 Picker("Wallpaper", selection: $wallpaper) {
-                    ForEach(["Midnight", "Ocean", "Violet", "Sunset"], id: \.self) { Text($0).tag($0) }
+                    ForEach(["Aurora Peaks", "Deep Space", "Sakura Garden", "Emerald Coast", "Golden Dunes", "Glacier Blue"], id: \.self) { Text($0).tag($0) }
                 }
                 Text("You can also change the wallpaper from Quick settings on the desktop.").font(.caption).foregroundStyle(.secondary)
             }
