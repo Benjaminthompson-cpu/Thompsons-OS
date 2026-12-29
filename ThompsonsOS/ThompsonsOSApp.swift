@@ -336,8 +336,12 @@ struct BrowserPanel: View {
                     .buttonStyle(.borderedProminent)
             }.padding(.horizontal)
             WebView(address: loadedAddress, reloadID: reloadID)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(uiColor: .systemBackground))
         }
         .padding(.top, 10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Color(uiColor: .systemBackground))
     }
 
     private func loadAddress() {
