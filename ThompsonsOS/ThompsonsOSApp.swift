@@ -717,42 +717,44 @@ struct AppWindow: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 11) {
-                Image(systemName: appSymbol)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.tint)
-                    .frame(width: 34, height: 34)
-                    .background(.tint.opacity(0.13), in: RoundedRectangle(cornerRadius: 10))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(name).font(.system(.subheadline, weight: .semibold))
-                    Text("THOMPSONS OS").font(.system(size: 9, weight: .bold, design: .rounded))
-                        .tracking(1.2).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button(action: onMinimize) {
-                    Image(systemName: "minus").font(.system(size: 12, weight: .bold)).foregroundStyle(.primary)
-                        .frame(width: 32, height: 34).background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
-                }.buttonStyle(.plain).accessibilityLabel("Minimise \(name)")
-                Button(action: onToggleMaximize) {
-                    Image(systemName: isMaximized ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right").font(.system(size: 11, weight: .bold)).foregroundStyle(.primary)
-                        .frame(width: 32, height: 34).background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
-                }.buttonStyle(.plain).accessibilityLabel(isMaximized ? "Restore \(name)" : "Maximise \(name)")
-                Button(action: onClose) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(.primary)
+            if name != "AI Agent" {
+                HStack(spacing: 11) {
+                    Image(systemName: appSymbol)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.tint)
                         .frame(width: 34, height: 34)
-                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
+                        .background(.tint.opacity(0.13), in: RoundedRectangle(cornerRadius: 10))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(name).font(.system(.subheadline, weight: .semibold))
+                        Text("THOMPSONS OS").font(.system(size: 9, weight: .bold, design: .rounded))
+                            .tracking(1.2).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button(action: onMinimize) {
+                        Image(systemName: "minus").font(.system(size: 12, weight: .bold)).foregroundStyle(.primary)
+                            .frame(width: 32, height: 34).background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
+                    }.buttonStyle(.plain).accessibilityLabel("Minimise \(name)")
+                    Button(action: onToggleMaximize) {
+                        Image(systemName: isMaximized ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right").font(.system(size: 11, weight: .bold)).foregroundStyle(.primary)
+                            .frame(width: 32, height: 34).background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
+                    }.buttonStyle(.plain).accessibilityLabel(isMaximized ? "Restore \(name)" : "Maximise \(name)")
+                    Button(action: onClose) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(.primary)
+                            .frame(width: 34, height: 34)
+                            .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Close \(name)")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Close \(name)")
+                .padding(.horizontal, 16)
+                .padding(.vertical, 9)
+                .background(.ultraThinMaterial)
+                .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { onWindowDragChanged($0.translation) }.onEnded { _ in onWindowDragEnded() })
+    
+                Divider()
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 9)
-            .background(.ultraThinMaterial)
-            .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { onWindowDragChanged($0.translation) }.onEnded { _ in onWindowDragEnded() })
-
-            Divider()
 
             Group {
                 switch name {
@@ -888,16 +890,19 @@ struct AIAgentPanel: View {
     @AppStorage("thompsonsAIEndpoint") private var endpoint = ""
     @AppStorage("thompsonsAgentVoiceRequest") private var voiceRequest = ""
     @AppStorage("thompsonsAIChatHistory") private var savedChatHistory = ""
+    @AppStorage("thompsonsAIConversationActive") private var conversationActive = true
+    @AppStorage("thompsonsAIShowSuggestions") private var showSuggestions = true
     @State private var accessToken = ""
     @State private var prompt = ""
-    @FocusState private var focusedConnectionField: ConnectionField?
-    private enum ConnectionField { case endpoint, token, prompt }
+    @State private var showSettings = false
+    @FocusState private var promptFocused: Bool
     @State private var isSending = false
     @State private var connectionMessage = "Backend not connected"
+    @State private var requestTask: Task<Void, Never>?
     @State private var messages: [(String, Bool)] = [
-        ("Hi! I'm Thompsons AI Agent. Connect your private Cloudflare Worker below for AI answers and optional live web search. Your backend secrets stay in Cloudflare, not in this app.", false)
+        ("Hi! I'm Thompsons AI Agent. Ask me anything, or give me a Thompsons OS command.", false)
     ]
-    private let suggestions = ["Research today's technology news", "Find legal ways to watch live BBC News", "Where can I stream a film?", "Explain how hand tracking works", "Open Files", "Show notifications"]
+    private let suggestions = ["Research today's technology news", "Explain how hand tracking works", "Find legal live TV options", "Help me customise Thompsons OS"]
 
     private func restoreChatHistory() {
         guard let data = savedChatHistory.data(using: .utf8),
@@ -917,25 +922,42 @@ struct AIAgentPanel: View {
         savedChatHistory = value
     }
 
-    private func clearChatHistory() {
-        messages = [("Hi! I'm Thompsons AI Agent. Connect your private Cloudflare Worker below for AI answers and optional live web search. Your backend secrets stay in Cloudflare, not in this app.", false)]
-        savedChatHistory = ""
+    private func startNewConversation() {
+        requestTask?.cancel()
+        requestTask = nil
+        isSending = false
+        prompt = ""
+        messages = [("New conversation started. What would you like to work on?", false)]
+        conversationActive = true
+        persistChatHistory()
+    }
+
+    private func endConversation() {
+        guard conversationActive else { return }
+        requestTask?.cancel()
+        requestTask = nil
+        isSending = false
+        prompt = ""
+        promptFocused = false
+        conversationActive = false
+        messages.append(("Conversation ended. Press Start new chat whenever you're ready to begin again.", false))
+        persistChatHistory()
     }
 
     private func send(_ value: String) {
         let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !isSending else { return }
+        guard !text.isEmpty, !isSending, conversationActive else { return }
         messages.append((text, true))
         prompt = ""
         onCommand(text)
         let cleanEndpoint = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanToken = accessToken.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URL(string: cleanEndpoint), url.scheme == "https", !cleanToken.isEmpty else {
-            messages.append(("Add your HTTPS backend URL and private app access token below. Local OS commands are still passed to Thompsons OS.", false))
+            messages.append(("Open AI settings and add your HTTPS Worker URL and private app access token to connect the AI.", false))
             return
         }
         isSending = true
-        Task {
+        requestTask = Task {
             do {
                 var request = URLRequest(url: url)
                 request.httpMethod = "POST"
@@ -944,109 +966,203 @@ struct AIAgentPanel: View {
                 request.timeoutInterval = 90
                 request.httpBody = try JSONSerialization.data(withJSONObject: ["message": text])
                 let (data, response) = try await URLSession.shared.data(for: request)
+                try Task.checkCancellation()
+                guard conversationActive else { return }
                 guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
                 let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
                 if http.statusCode == 200, let answer = object?["reply"] as? String {
                     messages.append((answer, false))
-                    connectionMessage = (object?["webSearch"] as? Bool == true) ? "Connected · web search used for this reply" : "Connected · AI chat ready"
+                    connectionMessage = (object?["webSearch"] as? Bool == true) ? "Connected · web research used" : "Connected · ready"
                 } else {
                     messages.append(((object?["error"] as? String) ?? "The backend returned HTTP \(http.statusCode).", false))
                     connectionMessage = "Backend request failed"
                 }
+            } catch is CancellationError {
+                // Ending a conversation intentionally cancels the in-flight response.
             } catch {
-                messages.append(("I couldn't reach the backend. Check the HTTPS URL, access token and internet connection. Details: \(error.localizedDescription)", false))
-                connectionMessage = "Connection failed"
+                if !Task.isCancelled && conversationActive {
+                    messages.append(("I couldn't reach the backend. Check the HTTPS URL, access token and internet connection. Details: \(error.localizedDescription)", false))
+                    connectionMessage = "Connection failed"
+                }
             }
-            isSending = false
+            if !Task.isCancelled {
+                isSending = false
+                requestTask = nil
+            }
         }
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Image(systemName: "sparkles").font(.system(size: 25, weight: .semibold)).foregroundStyle(.tint)
+            HStack(spacing: 10) {
+                Image(systemName: "sparkles").font(.system(size: 23, weight: .semibold)).foregroundStyle(.tint)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Thompsons AI Agent").font(.headline)
-                    Text(connectionMessage.uppercased()).font(.system(size: 8, weight: .bold, design: .rounded)).tracking(0.7).foregroundStyle(.secondary)
+                    Text("Thompsons AI").font(.headline)
+                    HStack(spacing: 5) {
+                        Circle().fill(conversationActive ? (isSending ? Color.orange : Color.green) : Color.secondary).frame(width: 6, height: 6)
+                        Text(conversationActive ? (isSending ? "WORKING ON YOUR REQUEST" : "CONVERSATION ACTIVE") : "CONVERSATION ENDED")
+                            .font(.system(size: 8, weight: .bold, design: .rounded)).tracking(0.6).foregroundStyle(.secondary)
+                    }
                 }
                 Spacer()
-                Button { clearChatHistory() } label: {
-                    Image(systemName: "trash").font(.subheadline).padding(7)
+                Button { showSettings = true } label: {
+                    Image(systemName: "gearshape").font(.system(size: 17, weight: .semibold)).frame(width: 38, height: 38)
+                        .background(.thinMaterial, in: Circle())
+                }.buttonStyle(.plain).accessibilityLabel("AI settings")
+                if conversationActive {
+                    Button(action: endConversation) {
+                        Label("End", systemImage: "stop.fill").font(.caption.weight(.bold))
+                            .padding(.horizontal, 12).padding(.vertical, 10)
+                            .foregroundStyle(.red).background(Color.red.opacity(0.12), in: Capsule())
+                    }.buttonStyle(.plain).disabled(false)
+                } else {
+                    Button(action: startNewConversation) {
+                        Label("Start", systemImage: "plus").font(.caption.weight(.bold))
+                            .padding(.horizontal, 12).padding(.vertical, 10)
+                            .foregroundStyle(.white).background(Color.accentColor, in: Capsule())
+                    }.buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Clear chat history")
-                Image(systemName: "lock.shield.fill").foregroundStyle(.green)
-            }.padding(16)
-            VStack(alignment: .leading, spacing: 8) {
-                Text("PRIVATE BACKEND").font(.caption.weight(.bold)).tracking(1).foregroundStyle(.secondary)
-                TextField("https://your-worker.workers.dev", text: $endpoint).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).focused($focusedConnectionField, equals: .endpoint).submitLabel(.next).onSubmit { focusedConnectionField = .token }.padding(10).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
-                SecureField("Private app access token", text: $accessToken).textInputAutocapitalization(.never).autocorrectionDisabled().focused($focusedConnectionField, equals: .token).submitLabel(.done).onSubmit { focusedConnectionField = nil }.padding(10).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
-                Button {
-                    focusedConnectionField = nil
-                    let cleanEndpoint = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let cleanToken = accessToken.trimmingCharacters(in: .whitespacesAndNewlines)
-                    endpoint = cleanEndpoint
-                    guard let url = URL(string: cleanEndpoint), url.scheme == "https", url.host != nil, !cleanToken.isEmpty else {
-                        connectionMessage = "Please enter a valid HTTPS URL and access token."
-                        return
-                    }
-                    if AIAgentTokenStore.shared.save(cleanToken) {
-                        connectionMessage = "Saved securely on this iPhone"
-                    } else {
-                        connectionMessage = "Could not save token to iPhone Keychain"
-                    }
-                } label: {
-                    Label("Save connection securely", systemImage: "lock.fill").font(.caption.weight(.semibold)).frame(maxWidth: .infinity).padding(10).background(.tint.opacity(0.18), in: RoundedRectangle(cornerRadius: 10)).contentShape(Rectangle())
-                }
-                .buttonStyle(.bordered)
-                .tint(.accentColor)
-                Text(connectionMessage).font(.caption.weight(.semibold)).foregroundStyle(connectionMessage.contains("Saved securely") ? .green : .secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 4)
-                Text("Your app access token is stored in iPhone Keychain. The Jina search key stays in Cloudflare's encrypted Worker secrets.").font(.caption2).foregroundStyle(.secondary)
-            }.padding(.horizontal, 14).padding(.bottom, 10)
+            }.padding(.horizontal, 15).padding(.vertical, 12)
+
             Divider()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    ForEach(messages.indices, id: \.self) { index in
-                        HStack {
-                            if messages[index].1 { Spacer(minLength: 36) }
-                            Text(messages[index].0).font(.subheadline).textSelection(.enabled).padding(12).foregroundStyle(messages[index].1 ? Color.white : Color.primary).background(messages[index].1 ? Color.accentColor : Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 15))
-                            if !messages[index].1 { Spacer(minLength: 28) }
+
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        ForEach(messages.indices, id: \.self) { index in
+                            HStack(alignment: .bottom) {
+                                if messages[index].1 { Spacer(minLength: 38) }
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text(messages[index].1 ? "YOU" : "THOMPSONS AI")
+                                        .font(.system(size: 8, weight: .bold, design: .rounded)).tracking(0.8)
+                                        .foregroundStyle(messages[index].1 ? Color.white.opacity(0.7) : Color.secondary)
+                                    Text(messages[index].0).font(.body).textSelection(.enabled)
+                                }
+                                .padding(13)
+                                .foregroundStyle(messages[index].1 ? Color.white : Color.primary)
+                                .background(messages[index].1 ? Color.accentColor : Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 17))
+                                if !messages[index].1 { Spacer(minLength: 28) }
+                            }.id(index)
                         }
-                    }
-                    if isSending { HStack(spacing: 8) { ProgressView(); Text("Thinking and researching…").font(.caption).foregroundStyle(.secondary) } }
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("TRY ASKING").font(.caption.weight(.bold)).tracking(1).foregroundStyle(.secondary)
-                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-                            ForEach(suggestions, id: \.self) { item in
-                                Button(item) { send(item) }.font(.caption.weight(.medium)).frame(maxWidth: .infinity).padding(10).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 11)).buttonStyle(.plain)
-                            }
+                        if isSending {
+                            HStack(spacing: 9) {
+                                ProgressView()
+                                Text("Thinking and researching…").font(.caption).foregroundStyle(.secondary)
+                            }.padding(.horizontal, 4).id("typing")
                         }
-                    }.padding(.top, 8)
+                        if showSuggestions && conversationActive && messages.count <= 2 {
+                            VStack(alignment: .leading, spacing: 9) {
+                                Text("GET STARTED").font(.caption.weight(.bold)).tracking(1).foregroundStyle(.secondary)
+                                ForEach(suggestions, id: \.self) { item in
+                                    Button(item) { send(item) }.font(.subheadline.weight(.medium))
+                                        .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                                        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
+                                        .buttonStyle(.plain)
+                                }
+                            }.padding(.top, 6)
+                        }
+                    }.padding(15)
+                }
+                .onChange(of: messages.count) { _, count in
+                    persistChatHistory()
+                    withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(count - 1, anchor: .bottom) }
+                }
+                .onChange(of: isSending) { _, sending in
+                    if sending { withAnimation { proxy.scrollTo("typing", anchor: .bottom) } }
+                }
+            }
+
+            Divider()
+
+            if conversationActive {
+                HStack(alignment: .bottom, spacing: 10) {
+                    TextField("Message Thompsons AI…", text: $prompt, axis: .vertical)
+                        .lineLimit(1...5).focused($promptFocused).submitLabel(.send)
+                        .textFieldStyle(.plain).padding(12)
+                        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 15))
+                        .onSubmit { send(prompt) }
+                    Button { send(prompt) } label: {
+                        Image(systemName: "arrow.up.circle.fill").font(.system(size: 34)).foregroundStyle(.tint)
+                    }.disabled(prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSending)
+                }.padding(12)
+            } else {
+                VStack(spacing: 8) {
+                    Text("This conversation has ended").font(.subheadline.weight(.semibold))
+                    Text("Start a new chat to continue talking with Thompsons AI.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Button(action: startNewConversation) {
+                        Label("Start new chat", systemImage: "plus.bubble.fill")
+                            .font(.headline).frame(maxWidth: .infinity).padding(14)
+                            .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 14)).foregroundStyle(.white)
+                    }.buttonStyle(.plain)
                 }.padding(14)
             }
-            Divider()
-            HStack(spacing: 9) {
-                TextField("Ask anything or give an OS command…", text: $prompt, axis: .vertical).lineLimit(1...3).focused($focusedConnectionField, equals: .prompt).submitLabel(.send).textFieldStyle(.plain).padding(11).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 13)).onSubmit { send(prompt) }
-                Button { send(prompt) } label: { Image(systemName: "arrow.up.circle.fill").font(.system(size: 30)).foregroundStyle(.tint) }.disabled(prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSending)
-            }.padding(12)
-            Text("AI replies use Cloudflare Workers AI. Live web search is provided by Jina when needed. Streaming help prioritises official services; availability and regional rights can change.").font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 16).padding(.bottom, 10)
+        }
+        .background(Color(uiColor: .systemBackground))
+        .sheet(isPresented: $showSettings) {
+            NavigationStack {
+                Form {
+                    Section("AI connection") {
+                        TextField("Cloudflare Worker HTTPS URL", text: $endpoint)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                        SecureField("Private app access token", text: $accessToken)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        Button {
+                            let cleanEndpoint = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+                            let cleanToken = accessToken.trimmingCharacters(in: .whitespacesAndNewlines)
+                            endpoint = cleanEndpoint
+                            guard let url = URL(string: cleanEndpoint), url.scheme == "https", url.host != nil, !cleanToken.isEmpty else {
+                                connectionMessage = "Enter a valid HTTPS URL and access token."
+                                return
+                            }
+                            if AIAgentTokenStore.shared.save(cleanToken) {
+                                connectionMessage = "Connection saved securely on this iPhone."
+                            } else {
+                                connectionMessage = "Could not save token to iPhone Keychain."
+                            }
+                        } label: {
+                            Label("Save connection securely", systemImage: "lock.fill")
+                        }
+                    }
+                    Section("Chat preferences") {
+                        Toggle("Show suggested prompts", isOn: $showSuggestions)
+                        LabeledContent("Chat history", value: "Saved on this iPhone")
+                        Text("The latest 100 messages are stored locally in the app. Your access token is stored in iPhone Keychain; the Jina search key remains in Cloudflare.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Section("Connection status") {
+                        Text(connectionMessage).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .navigationTitle("AI settings")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { showSettings = false }
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
         }
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
-                Button("Done") { focusedConnectionField = nil }
+                Button("Done") { promptFocused = false }
             }
         }
-        .onTapGesture { focusedConnectionField = nil }
         .onAppear {
             accessToken = AIAgentTokenStore.shared.read()
             restoreChatHistory()
         }
-        .onChange(of: messages.count) { _, _ in persistChatHistory() }
         .onChange(of: voiceRequest) { _, value in
             guard !value.isEmpty else { return }
             voiceRequest = ""
+            if !conversationActive { startNewConversation() }
             send(value)
+        }
+        .onDisappear {
+            requestTask?.cancel()
+            requestTask = nil
         }
     }
 }
