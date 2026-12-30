@@ -791,7 +791,7 @@ struct VoiceControlPanel: View {
 }
 
 
-final class HandTrackingManager: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBufferDelegate {
+final class HandTrackingManager: NSObject, ObservableObject, @preconcurrency AVCaptureVideoDataOutputSampleBufferDelegate {
     enum Gesture { case pinch, openPalm }
     @Published var isRunning = false
     @Published var status = "Hand tracking is off"
@@ -920,7 +920,7 @@ final class HandTrackingManager: NSObject, ObservableObject, AVCaptureVideoDataO
     }
 }
 
-private final class HandCameraPreviewView: UIView {
+final class HandCameraPreviewView: UIView {
     override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
     var previewLayer: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
 }
