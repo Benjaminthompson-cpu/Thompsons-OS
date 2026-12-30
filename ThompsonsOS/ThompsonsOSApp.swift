@@ -153,87 +153,9 @@ struct DesktopView: View {
             })
             .foregroundStyle(.white)
 
-            if showQuickPanel {
-                VStack(alignment: .leading, spacing: 16) {
-                    HStack { Text("Quick settings").font(.headline); Spacer(); Button { showQuickPanel = false } label: { Image(systemName: "xmark.circle.fill") } }
-                    Toggle("Reduce animations", isOn: $reduceMotion).tint(.cyan)
-                    Toggle("Wi-Fi", isOn: $wifiEnabled).tint(.cyan)
-                    Toggle("Bluetooth", isOn: $bluetoothEnabled).tint(.cyan)
-                    Toggle("Focus mode", isOn: $focusEnabled).tint(.cyan)
-                    Text("Wallpaper").font(.subheadline.weight(.semibold))
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-                        ForEach(wallpapers, id: \.self) { item in
-                            Button { wallpaper = item } label: {
-                                HStack { Text(item); Spacer(); if wallpaper == item { Image(systemName: "checkmark") } }
-                                    .font(.caption.weight(.medium)).padding(10)
-                                    .background(wallpaper == item ? .white.opacity(0.22) : .white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
-                            }.buttonStyle(.plain)
-                        }
-                    }
-                    Divider().overlay(.white.opacity(0.15))
-                    Text("Personalisation").font(.subheadline.weight(.semibold))
-                    Picker("Desktop layout", selection: $desktopLayout) {
-                        Text("Adaptive").tag("Adaptive")
-                        Text("Compact").tag("Compact")
-                        Text("Spacious").tag("Spacious")
-                    }.pickerStyle(.segmented)
-                    HStack { Text("Icon size"); Slider(value: $iconScale, in: 0.75...1.35, step: 0.05) }
-                    Toggle("Taskbar app labels", isOn: $showTaskbarLabels).tint(.cyan)
-                    HStack {
-                        Label("Recent", systemImage: "clock")
-                        Spacer()
-                        Text(recentApps.isEmpty ? "No recent apps" : recentApps.prefix(3).joined(separator: " · ")).font(.caption).lineLimit(1)
-                    }.foregroundStyle(.secondary)
-                }
-                .padding(18).foregroundStyle(.white)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22))
-                .padding(.horizontal, 18).frame(maxHeight: .infinity, alignment: .top).padding(.top, 56)
-                .transition(.move(edge: .top).combined(with: .opacity))
-            }
-
-            if showNotifications {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack { Text("Notification centre").font(.headline); Spacer(); Button { showNotifications = false } label: { Image(systemName: "xmark.circle.fill") } }
-                    VStack(alignment: .leading, spacing: 10) {
-                        Label("Notification centre", systemImage: "bell.badge.fill").font(.subheadline.weight(.semibold))
-                        Text("Your Thompsons OS activity and quick actions appear here. iOS push notifications are not mirrored into this panel.")
-                            .font(.caption).foregroundStyle(.secondary)
-                        HStack {
-                            Label("Vault protection", systemImage: "lock.shield")
-                            Spacer()
-                            Text(vaultEnabled ? "Enabled" : "Disabled").font(.caption.weight(.semibold)).foregroundStyle(vaultEnabled ? .green : .secondary)
-                        }
-                        HStack {
-                            Label("Display", systemImage: "sun.max")
-                            Spacer()
-                            Text(showClock ? "Clock on" : "Clock off").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                        }
-                    }.padding(12).frame(maxWidth: .infinity, alignment: .leading).background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 13))
-                    Text("Recent apps").font(.subheadline.weight(.semibold))
-                    ForEach(recentApps.prefix(4), id: \.self) { app in
-                        Button { open(app); showNotifications = false } label: { Label(app, systemImage: icon(for: app)).frame(maxWidth: .infinity, alignment: .leading) }.buttonStyle(.plain)
-                    }
-                    if recentApps.isEmpty { Text("Apps you open will appear here.").font(.caption).foregroundStyle(.secondary) }
-                }
-                .padding(18).foregroundStyle(.white)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22))
-                .padding(.horizontal, 18).frame(maxHeight: .infinity, alignment: .top).padding(.top, 56)
-            }
-            if showAppSwitcher {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack { Text("App switcher").font(.headline); Spacer(); Button { showAppSwitcher = false } label: { Image(systemName: "xmark.circle.fill") } }
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                        ForEach(recentApps, id: \.self) { app in
-                            Button { open(app); showAppSwitcher = false } label: {
-                                VStack(spacing: 9) { Image(systemName: icon(for: app)).font(.system(size: 25)); Text(app).font(.subheadline.weight(.medium)); Text(selectedApp == app ? "Open now" : "Switch to app").font(.caption2).foregroundStyle(.secondary) }
-                                    .frame(maxWidth: .infinity).padding(16).background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 15))
-                            }.buttonStyle(.plain)
-                        }
-                    }
-                    if recentApps.isEmpty { Text("Open an app to add it to the switcher.").font(.caption).foregroundStyle(.secondary) }
-                }.padding(18).foregroundStyle(.white).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22)).padding(.horizontal, 18).frame(maxHeight: .infinity, alignment: .top).padding(.top, 56)
-            }
-            }
+            quickPanelOverlay
+            notificationCentreOverlay
+            appSwitcherOverlay
             handTrackingOverlay
         }
         .onChange(of: handTracking.isRunning) { _, running in
@@ -262,6 +184,99 @@ struct DesktopView: View {
                     .transition(.opacity)
                     .zIndex(50)
             }
+        }
+    }
+
+
+    @ViewBuilder
+    private var quickPanelOverlay: some View {
+        if showQuickPanel {
+        VStack(alignment: .leading, spacing: 16) {
+        HStack { Text("Quick settings").font(.headline); Spacer(); Button { showQuickPanel = false } label: { Image(systemName: "xmark.circle.fill") } }
+        Toggle("Reduce animations", isOn: $reduceMotion).tint(.cyan)
+        Toggle("Wi-Fi", isOn: $wifiEnabled).tint(.cyan)
+        Toggle("Bluetooth", isOn: $bluetoothEnabled).tint(.cyan)
+        Toggle("Focus mode", isOn: $focusEnabled).tint(.cyan)
+        Text("Wallpaper").font(.subheadline.weight(.semibold))
+        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+        ForEach(wallpapers, id: \.self) { item in
+        Button { wallpaper = item } label: {
+        HStack { Text(item); Spacer(); if wallpaper == item { Image(systemName: "checkmark") } }
+        .font(.caption.weight(.medium)).padding(10)
+        .background(wallpaper == item ? .white.opacity(0.22) : .white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+        }.buttonStyle(.plain)
+        }
+        }
+        Divider().overlay(.white.opacity(0.15))
+        Text("Personalisation").font(.subheadline.weight(.semibold))
+        Picker("Desktop layout", selection: $desktopLayout) {
+        Text("Adaptive").tag("Adaptive")
+        Text("Compact").tag("Compact")
+        Text("Spacious").tag("Spacious")
+        }.pickerStyle(.segmented)
+        HStack { Text("Icon size"); Slider(value: $iconScale, in: 0.75...1.35, step: 0.05) }
+        Toggle("Taskbar app labels", isOn: $showTaskbarLabels).tint(.cyan)
+        HStack {
+        Label("Recent", systemImage: "clock")
+        Spacer()
+        Text(recentApps.isEmpty ? "No recent apps" : recentApps.prefix(3).joined(separator: " · ")).font(.caption).lineLimit(1)
+        }.foregroundStyle(.secondary)
+        }
+        .padding(18).foregroundStyle(.white)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22))
+        .padding(.horizontal, 18).frame(maxHeight: .infinity, alignment: .top).padding(.top, 56)
+        .transition(.move(edge: .top).combined(with: .opacity))
+        }
+    }
+
+    @ViewBuilder
+    private var notificationCentreOverlay: some View {
+        if showNotifications {
+        VStack(alignment: .leading, spacing: 14) {
+        HStack { Text("Notification centre").font(.headline); Spacer(); Button { showNotifications = false } label: { Image(systemName: "xmark.circle.fill") } }
+        VStack(alignment: .leading, spacing: 10) {
+        Label("Notification centre", systemImage: "bell.badge.fill").font(.subheadline.weight(.semibold))
+        Text("Your Thompsons OS activity and quick actions appear here. iOS push notifications are not mirrored into this panel.")
+        .font(.caption).foregroundStyle(.secondary)
+        HStack {
+        Label("Vault protection", systemImage: "lock.shield")
+        Spacer()
+        Text(vaultEnabled ? "Enabled" : "Disabled").font(.caption.weight(.semibold)).foregroundStyle(vaultEnabled ? .green : .secondary)
+        }
+        HStack {
+        Label("Display", systemImage: "sun.max")
+        Spacer()
+        Text(showClock ? "Clock on" : "Clock off").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+        }
+        }.padding(12).frame(maxWidth: .infinity, alignment: .leading).background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 13))
+        Text("Recent apps").font(.subheadline.weight(.semibold))
+        ForEach(recentApps.prefix(4), id: \.self) { app in
+        Button { open(app); showNotifications = false } label: { Label(app, systemImage: icon(for: app)).frame(maxWidth: .infinity, alignment: .leading) }.buttonStyle(.plain)
+        }
+        if recentApps.isEmpty { Text("Apps you open will appear here.").font(.caption).foregroundStyle(.secondary) }
+        }
+        .padding(18).foregroundStyle(.white)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22))
+        .padding(.horizontal, 18).frame(maxHeight: .infinity, alignment: .top).padding(.top, 56)
+        }
+    }
+
+    @ViewBuilder
+    private var appSwitcherOverlay: some View {
+        if showAppSwitcher {
+        VStack(alignment: .leading, spacing: 14) {
+        HStack { Text("App switcher").font(.headline); Spacer(); Button { showAppSwitcher = false } label: { Image(systemName: "xmark.circle.fill") } }
+        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+        ForEach(recentApps, id: \.self) { app in
+        Button { open(app); showAppSwitcher = false } label: {
+        VStack(spacing: 9) { Image(systemName: icon(for: app)).font(.system(size: 25)); Text(app).font(.subheadline.weight(.medium)); Text(selectedApp == app ? "Open now" : "Switch to app").font(.caption2).foregroundStyle(.secondary) }
+        .frame(maxWidth: .infinity).padding(16).background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 15))
+        }.buttonStyle(.plain)
+        }
+        }
+        if recentApps.isEmpty { Text("Open an app to add it to the switcher.").font(.caption).foregroundStyle(.secondary) }
+        }.padding(18).foregroundStyle(.white).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22)).padding(.horizontal, 18).frame(maxHeight: .infinity, alignment: .top).padding(.top, 56)
+        }
         }
     }
 
