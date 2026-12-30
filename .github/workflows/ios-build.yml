@@ -14,16 +14,74 @@ jobs:
         run: |
           xcodebuild -version
           xcodebuild -showsdks
-      - name: Build unsigned iOS app
+      - name: Build standalone UIKit probe
         run: |
-          xcodebuild -project ThompsonsOS.xcodeproj -scheme ThompsonsOS -sdk iphoneos -configuration Release -derivedDataPath build CODE_SIGNING_ALLOWED=NO
-          APP="build/Build/Products/Release-iphoneos/ThompsonsOS.app"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")" = com.thompsons.singlecheck
-          mkdir -p Payload
-          cp -R "$APP" Payload/
-          zip -r ThompsonsOS-unsigned.ipa Payload
+          set -eu
+          APP=Payload/WindowCheck.app
+          mkdir -p "$APP"
+          cat > main.m <<'EOF'
+          #import <UIKit/UIKit.h>
+          @interface WindowCheckScene : UIResponder <UIWindowSceneDelegate>
+          @property(nonatomic,strong) UIWindow *window;
+          @end
+          @implementation WindowCheckScene
+          - (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)options {
+              self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
+              UIViewController *root = [UIViewController new];
+              root.view.backgroundColor = [UIColor systemIndigoColor];
+              UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+              button.configuration = [UIButtonConfiguration filledButtonConfiguration];
+              [button setTitle:@"UIKit opened • Tap to test" forState:UIControlStateNormal];
+              [button addTarget:self action:@selector(check:) forControlEvents:UIControlEventTouchUpInside];
+              button.translatesAutoresizingMaskIntoConstraints = NO;
+              [root.view addSubview:button];
+              [NSLayoutConstraint activateConstraints:@[[button.centerXAnchor constraintEqualToAnchor:root.view.safeAreaLayoutGuide.centerXAnchor],[button.centerYAnchor constraintEqualToAnchor:root.view.safeAreaLayoutGuide.centerYAnchor]]];
+              self.window.rootViewController = root;
+              [self.window makeKeyAndVisible];
+          }
+          - (void)check:(UIButton *)button {
+              self.window.rootViewController.view.backgroundColor = UIColor.systemTealColor;
+              [button setTitle:@"Tap passed" forState:UIControlStateNormal];
+          }
+          @end
+          @interface WindowCheckApp : UIResponder <UIApplicationDelegate>
+          @end
+          @implementation WindowCheckApp
+          @end
+          int main(int argc, char **argv) {
+              @autoreleasepool { return UIApplicationMain(argc, argv, nil, NSStringFromClass(WindowCheckApp.class)); }
+          }
+          EOF
+          xcrun --sdk iphoneos clang -target arm64-apple-ios17.0 -isysroot "$(xcrun --sdk iphoneos --show-sdk-path)" -fobjc-arc -O2 main.m -framework UIKit -framework Foundation -o "$APP/WindowCheck"
+          cat > "$APP/Info.plist" <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <plist version="1.0"><dict>
+          <key>CFBundleExecutable</key><string>WindowCheck</string>
+          <key>CFBundleIdentifier</key><string>com.thompsons.windowcheck</string>
+          <key>CFBundleName</key><string>WindowCheck</string>
+          <key>CFBundleDisplayName</key><string>Window Check</string>
+          <key>CFBundlePackageType</key><string>APPL</string>
+          <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+          <key>CFBundleShortVersionString</key><string>1.0.0</string>
+          <key>CFBundleVersion</key><string>1</string>
+          <key>MinimumOSVersion</key><string>17.0</string>
+          <key>LSRequiresIPhoneOS</key><true/>
+          <key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array>
+          <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
+          <key>UILaunchScreen</key><dict/>
+          <key>UIApplicationSceneManifest</key><dict>
+          <key>UIApplicationSupportsMultipleScenes</key><false/>
+          <key>UISceneConfigurations</key><dict>
+          <key>UIWindowSceneSessionRoleApplication</key><array><dict>
+          <key>UISceneConfigurationName</key><string>Default</string>
+          <key>UISceneDelegateClassName</key><string>WindowCheckScene</string>
+          </dict></array></dict></dict>
+          </dict></plist>
+          EOF
+          plutil -lint "$APP/Info.plist"
+          zip -r WindowCheck.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
-          name: ThompsonsOS-unsigned-ipa
-          path: ThompsonsOS-unsigned.ipa
+          name: WindowCheck
+          path: WindowCheck.ipa
           if-no-files-found: error
