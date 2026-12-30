@@ -1,0 +1,13 @@
+# Thompsons OS — Windows edition
+
+Experimental standalone companion to the tested Linux edition (build 131). Separate bundle ID `com.thompsons.os.windows`; the Linux edition (`com.thompsons.os`) stays installed and unchanged. The working desktop's layout, themes, wallpaper, file tools, AI Agent and Dot launcher are reused. The Windows Apps icon opens the native Madeira application library; no simulated Windows launcher, full-system VM, or Windows image is included.
+
+## Runtime
+Madeira v0.3.31, commit 230497ba900a6f5ca8d2588a76607235aa898e12, with Wine, FEX and graphics translation. Upstream sources and build instructions: https://github.com/willfaust/Madeira/tree/v0.3.31. iOS 26 or newer recommended/required by the runtime's tested configuration. x86/x64 Windows executables have varying compatibility; the runtime requires available JIT/debugging permission. The optional integrated VPN (paid certificate requirement) is not embedded. Use the existing free device-supported debugger workflow; no subscription is added. Installation still requires the user's compatible IPA signer. Begin with a small legally obtained ordinary Windows app. Back up app data before closing an active Windows program.
+
+## Build and source
+The Windows edition branch runs the pinned upstream CI with separate native build jobs. The app job first checks out this repository, runs `python3 WindowsApps/integrate.py <Thompsons repository> <Madeira checkout>`, then runs Madeira's documented `tools/build-ipa.sh` with the normal native toolchains. It sets an independent bundle identifier, retains the upstream app delegate, adds the host desktop and disables optional automatic diagnostics/outbound log reporting from upstream startup. The archive checks the native DLL files and app identity. Only after the corresponding-source archive is prepared is the IPA delivered. An unsigned/ad-hoc signed IPA must be signed using the user's own certificate.
+
+Madeira is GPL-3.0-or-later with its existing converter exception; Wine is LGPL and FEX/DXMT retain their respective notices. Do not remove any upstream notices. The archive includes this branch's source, the precise integration patch, full pinned upstream release source and MIDI soundfont source, submodule pins, licenses, and upstream build/relink instructions. Redistribution of the assembled runtime must follow all component terms, including applicable Apple terms; review upstream docs/LICENSING.md before any further public release. The changes are for personal experimental testing, and not a claim of comprehensive device compatibility or a public release recommendation.
+
+The Windows and Linux editions have independent app data. Windows programs are user-supplied; do not run untrusted executables.

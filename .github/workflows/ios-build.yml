@@ -1,65 +1,171 @@
-name: Build Thompsons Personal AI and Linux edition
-
+name: Build unified Thompson OS Linux, Windows and AI
 on:
   workflow_dispatch:
   push:
-    branches: [ experimental/personal-ai ]
-
+    branches: [ experimental/unified-apps ]
 permissions:
   contents: read
-
+  actions: read
+env:
+  GIT_CONFIG_COUNT: '1'
+  GIT_CONFIG_KEY_0: url.https://github.com/camhoc/Madeira.git.insteadOf
+  GIT_CONFIG_VALUE_0: https://github.com/willfaust/rpmalloc.git
 jobs:
-  standalone:
+  windows-runtime:
     runs-on: xcode-27
-    timeout-minutes: 25
+    timeout-minutes: 180
+    env:
+      MADEIRA_RUNTIME_REUSE: '1'
     steps:
       - uses: actions/checkout@v4
-      - name: Generate original orb icon
-        run: python3 PersonalAI/generate_icon.py
-      - name: Build standalone on-device AI
+      - uses: actions/checkout@v4
+        with:
+          repository: willfaust/Madeira
+          ref: 230497ba900a6f5ca8d2588a76607235aa898e12
+          path: madeira
+          submodules: recursive
+          persist-credentials: false
+      - id: sdk
+        working-directory: madeira
+        run: bash tools/build/ci-input-key.sh
+      - name: Verify exact previous native build SDK and pinned source
+        shell: bash
+        working-directory: madeira
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 230497ba900a6f5ca8d2588a76607235aa898e12
+          test "${{ steps.sdk.outputs.key }}" = f4d1acaa8ca6770ebfa7
+          echo "MADEIRA_PLANNED_SDK=${{ steps.sdk.outputs.key }}" >> "$GITHUB_ENV"
+          echo "MADEIRA_RUNTIME_SDK=${{ steps.sdk.outputs.key }}" >> "$GITHUB_ENV"
+          echo "MADEIRA_PLANNED_IPA=${{ steps.sdk.outputs.ipa }}" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52839294931
+          name: native-llvm-f4d1acaa8ca6770ebfa7
+          path: madeira/toolchains
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52839294931
+          name: native-fex-f4d1acaa8ca6770ebfa7
+          path: madeira/FEX/build-ios
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52839294931
+          name: native-i386-f4d1acaa8ca6770ebfa7
+          path: madeira/app/Madeira/i386-windows
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52839294931
+          pattern: runtime-*
+          path: madeira/.runtime-cache
+          merge-multiple: true
+      - name: Check unified integration anchors before expensive compilation
         shell: bash
         run: |
           set -euo pipefail
-          xcodebuild -version
-          xcodebuild -project PersonalAI.xcodeproj -target PersonalAI -configuration Release -sdk iphoneos CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/pa-build" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY='' build
-          test -x "$RUNNER_TEMP/pa-build/PersonalAI.app/PersonalAI"
-          mkdir -p pa-release/Payload
-          ditto "$RUNNER_TEMP/pa-build/PersonalAI.app" pa-release/Payload/PersonalAI.app
-          codesign --force --sign - pa-release/Payload/PersonalAI.app
-          (cd pa-release && /usr/bin/zip -qry ThompsonsAI-unsigned.ipa Payload)
-          unzip -tq pa-release/ThompsonsAI-unsigned.ipa
-          python3 - <<'PY'
-          import zipfile, plistlib
-          with zipfile.ZipFile('pa-release/ThompsonsAI-unsigned.ipa') as z:
-              p=plistlib.loads(z.read('Payload/PersonalAI.app/Info.plist'))
-              assert p['CFBundleIdentifier']=='com.thompsons.personalai'
-              assert p['CFBundleDisplayName']=='Thompsons AI'
-              assert 'NSMicrophoneUsageDescription' in p and 'NSSpeechRecognitionUsageDescription' in p
-          print('Verified standalone AI bundle and permissions.')
-          PY
-          xcrun otool -L pa-release/Payload/PersonalAI.app/PersonalAI | grep FoundationModels
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ThompsonsAI-unsigned-ipa
-          path: pa-release/ThompsonsAI-unsigned.ipa
-          if-no-files-found: error
-          retention-days: 7
-      - name: Archive exact standalone source
+          python3 -m py_compile UnifiedApps/*.py
+          git clone --depth 1 --branch v1.1.3 https://github.com/mxhm11cr/LinuxRunner.git "$RUNNER_TEMP/host-fixture"
+          test "$(git -C "$RUNNER_TEMP/host-fixture" rev-parse HEAD)" = daf214f8cc3c97ac2277626e04820e72d0f4ef3b
+          python3 LinuxApps/integrate.py "$GITHUB_WORKSPACE" "$RUNNER_TEMP/host-fixture"
+          python3 PersonalAI/integrate-linux.py "$GITHUB_WORKSPACE" "$RUNNER_TEMP/host-fixture"
+          python3 UnifiedApps/integrate-linux.py "$GITHUB_WORKSPACE" "$RUNNER_TEMP/host-fixture"
+          bash -n "$RUNNER_TEMP/host-fixture/scripts/build-ipa.sh"
+      - name: Prepare native build environment and Windows integration
+        working-directory: madeira
+        shell: bash
         run: |
-          mkdir -p pa-source
-          git archive HEAD | gzip > pa-source/ThompsonsAI-source.tar.gz
+          set -euo pipefail
+          if ! command -v rustup >/dev/null; then brew install rustup; fi
+          rustup toolchain install stable --profile minimal
+          rustup target add --toolchain stable aarch64-apple-ios
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          echo "RUSTUP_TOOLCHAIN=stable" >> "$GITHUB_ENV"
+          python3 "$GITHUB_WORKSPACE/WindowsApps/integrate.py" "$GITHUB_WORKSPACE" "$PWD"
+          bash -n tools/build/package-ipa.sh
+      - name: Build pinned native libraries and verified Windows assets
+        working-directory: madeira
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools/build-ipa.sh 2>&1 | tee "$RUNNER_TEMP/madeira-native.log"
+          unzip -tq dist/Madeira.ipa
+          unzip -q dist/Madeira.ipa -d "$RUNNER_TEMP/madeira-original"
+      - name: Build native Windows runtime as an embedded dynamic library
+        shell: bash
+        working-directory: madeira
+        run: |
+          set -euo pipefail
+          python3 "$GITHUB_WORKSPACE/UnifiedApps/prepare-madeira.py" "$PWD"
+          xcodebuild -project app/Madeira.xcodeproj -scheme Madeira -configuration Debug -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/madeira-dylib-build" IPHONEOS_DEPLOYMENT_TARGET=18.0 MACH_O_TYPE=mh_dylib LD_DYLIB_INSTALL_NAME='@rpath/MadeiraRuntime.framework/MadeiraRuntime' CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY='' build 2>&1 | tee "$RUNNER_TEMP/madeira-dylib.log"
+          bin="$RUNNER_TEMP/madeira-dylib-build/Build/Products/Debug-iphoneos/Madeira.app/Madeira"
+          test -f "$bin"
+          xcrun otool -hv "$bin" | grep DYLIB
+          xcrun nm -gU "$bin" > "$RUNNER_TEMP/madeira-exports.txt"
+          grep -q '_thompsons_windows_controller' "$RUNNER_TEMP/madeira-exports.txt"
+          grep -q '_thompsons_windows_busy' "$RUNNER_TEMP/madeira-exports.txt"
+          python3 "$GITHUB_WORKSPACE/UnifiedApps/make-payload.py" "$RUNNER_TEMP/madeira-original/Payload/Madeira.app" "$bin" "$RUNNER_TEMP/windows-payload"
+          mkdir -p "$GITHUB_WORKSPACE/unified-intermediate"
+          tar -C "$RUNNER_TEMP/windows-payload" -czf "$GITHUB_WORKSPACE/unified-intermediate/windows-runtime.tar.gz" .
       - uses: actions/upload-artifact@v4
         with:
-          name: ThompsonsAI-source
-          path: pa-source/
+          name: unified-windows-runtime
+          path: unified-intermediate/windows-runtime.tar.gz
+          if-no-files-found: error
+          retention-days: 2
+          compression-level: 0
+      - name: Prepare Windows corresponding source
+        working-directory: madeira
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/unified-windows-source"
+          out="$GITHUB_WORKSPACE/unified-windows-source"
+          git add -N app/Madeira/ThompsonsDesktop.swift
+          git diff --binary -- app/Madeira/ThompsonsDesktop.swift app/Madeira/MadeiraApp.swift app/Madeira/Info.plist app/Madeira/Madeira.entitlements app/Madeira.xcodeproj/project.pbxproj tools/build/package-ipa.sh > "$out/Windows-runtime-integration.patch"
+          git submodule status --recursive > "$out/Windows-pinned-submodules.txt"
+          curl -fL --retry 3 https://github.com/willfaust/Madeira/releases/download/v0.3.31/Madeira-0.3.31-source.zip -o "$out/Madeira-0.3.31-source.zip"
+          echo "595ce7431fe72b91d85f720c8de7fba079d3d3a2a0b2d42586d7aeff63156483  $out/Madeira-0.3.31-source.zip" | shasum -a 256 -c -
+          curl -fL --retry 3 https://github.com/willfaust/Madeira/releases/download/v0.3.31/Madeira-0.3.31-soundfont-source.zip -o "$out/Madeira-0.3.31-soundfont-source.zip"
+          echo "854d3aaf4d018bb3da4999445fd5d6beb7a376143add62c006f4c24983abce59  $out/Madeira-0.3.31-soundfont-source.zip" | shasum -a 256 -c -
+          cp LICENSE "$out/Madeira-LICENSE"
+          cp LICENSE-EXCEPTION.md docs/LICENSING.md "$out/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ThompsonsOS-Unified-Windows-corresponding-source
+          path: unified-windows-source/
           if-no-files-found: error
           retention-days: 7
-  embedded:
-    needs: standalone
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unified-windows-build-logs
+          path: |
+            ${{ runner.temp }}/madeira-native.log
+            ${{ runner.temp }}/madeira-dylib.log
+          if-no-files-found: ignore
+          retention-days: 7
+  combined-host:
+    needs: windows-runtime
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: unified-windows-runtime
+          path: unified-intermediate
+      - name: Unpack verified Windows native payload
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/unified-payload"
+          tar -xzf unified-intermediate/windows-runtime.tar.gz -C "$RUNNER_TEMP/unified-payload"
+          echo "THOMPSONS_WINDOWS_PAYLOAD=$RUNNER_TEMP/unified-payload" >> "$GITHUB_ENV"
+          echo "THOMPSONS_UNIFIED_PROJECT=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
       - name: Verify free runner and install build tools if needed
         shell: bash
         run: |
@@ -104,6 +210,7 @@ jobs:
           git -C "$RUNNER_TEMP/linuxrunner" submodule update --init --recursive --checkout -- deps/libapps deps/libarchive deps/glslang deps/spirv-cross
           python3 LinuxApps/integrate.py "$GITHUB_WORKSPACE" "$RUNNER_TEMP/linuxrunner"
           python3 PersonalAI/integrate-linux.py "$GITHUB_WORKSPACE" "$RUNNER_TEMP/linuxrunner"
+          python3 UnifiedApps/integrate-linux.py "$GITHUB_WORKSPACE" "$RUNNER_TEMP/linuxrunner"
           bash -n "$RUNNER_TEMP/linuxrunner/scripts/build-ipa.sh"
       - name: Prepare existing Thompsons wallpapers
         shell: bash
@@ -117,25 +224,32 @@ jobs:
           curl -fL --retry 3 "https://images.unsplash.com/photo-1448375240586-882707db888b?auto=format&fit=crop&w=2400&q=90" -o emerald-coast.jpg
           curl -fL --retry 3 "https://images.unsplash.com/photo-1501785888041-af3ef285b470?auto=format&fit=crop&w=2400&q=90" -o golden-dunes.jpg
           curl -fL --retry 3 "https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=2400&q=90" -o glacier-blue.jpg
-      - name: Build real interpreter/software Linux Apps IPA
+      - name: Build single Linux + Windows + AI IPA
         shell: bash
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/linuxrunner"
           export LINUXRUNNER_JIT=NO LINUXRUNNER_VIRGL=NO
-          export BUNDLE_ID=com.thompsons.os ARTIFACT_NAME=ThompsonsOS-AI-unsigned
+          export BUNDLE_ID=com.thompsons.os ARTIFACT_NAME=ThompsonsOS-Unified-unsigned
           export RELEASE_DIR="$GITHUB_WORKSPACE/linux-release"
           export THOMPSONS_WALLPAPERS="$RUNNER_TEMP/thompsons-wallpapers"
           scripts/build-ipa.sh --unsigned
-          test -f "$RELEASE_DIR/ThompsonsOS-AI-unsigned.ipa"
-          unzip -tq "$RELEASE_DIR/ThompsonsOS-AI-unsigned.ipa"
-          python3 - "$RELEASE_DIR/ThompsonsOS-AI-unsigned.ipa" <<'PY'
+          test -f "$RELEASE_DIR/ThompsonsOS-Unified-unsigned.ipa"
+          unzip -tq "$RELEASE_DIR/ThompsonsOS-Unified-unsigned.ipa"
+          python3 - "$RELEASE_DIR/ThompsonsOS-Unified-unsigned.ipa" <<'PY'
           import plistlib, sys, zipfile
           with zipfile.ZipFile(sys.argv[1]) as z:
               p=plistlib.loads(z.read("Payload/LinuxRunner.app/Info.plist"))
               assert p["CFBundleIdentifier"] == "com.thompsons.os", p
               assert p["CFBundleDisplayName"] == "Thompsons OS", p
               assert "LinuxRunnerRootfsSHA256" in p
+              root = "Payload/LinuxRunner.app/"
+              assert root + "Frameworks/MadeiraRuntime.framework/MadeiraRuntime" in z.namelist()
+              assert root + "arm64ec-windows/ntdll.dll" in z.namelist()
+              assert root + "arm64ec-windows/xtajit64.dll" in z.namelist()
+              assert root + "prefix-template.tar.gz" in z.namelist()
+              assert any(n.startswith(root + "i386-windows/") and n.endswith(".dll") for n in z.namelist())
+              assert not any("Payload/Madeira.app/" in n for n in z.namelist())
               assert not any("qemu-aarch64-softmmu.framework" in n for n in z.namelist())
           print("Verified app identity, LinuxRunner rootfs metadata and absence of QEMU system VM.")
           PY
@@ -151,19 +265,20 @@ jobs:
           cp "$RUNNER_TEMP/linuxrunner/LICENSE.md" "$RUNNER_TEMP/linuxrunner/LICENSE.IOS" "$RUNNER_TEMP/linuxrunner/THIRD_PARTY_NOTICES.md" linux-source/
           cp LinuxApps/README.md linux-source/BUILD-AND-SOURCE.md
           cp PersonalAI/README.md linux-source/PERSONAL-AI.md
+          cp UnifiedApps/README.md linux-source/UNIFIED-APPS.md
           cp linux-release/source-revision.txt linux-source/
           cp linux-release/source-files.sha256 linux-source/
           curl -fL --retry 3 "https://github.com/mxhm11cr/LinuxRunner/releases/download/v1.1.3/LinuxRunner-1.1.3-source.tar.gz" -o linux-source/LinuxRunner-1.1.3-source.tar.gz
           printf '%s  %s\n' c800493db68e692dced4a07b7be2df91ef58245ce7f08bd0f421d1c2e89b0798 linux-source/LinuxRunner-1.1.3-source.tar.gz | shasum -a 256 -c -
       - uses: actions/upload-artifact@v4
         with:
-          name: ThompsonsOS-AI-unsigned-ipa
-          path: linux-release/ThompsonsOS-AI-unsigned.ipa
+          name: ThompsonsOS-Unified-unsigned-ipa
+          path: linux-release/ThompsonsOS-Unified-unsigned.ipa
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
-          name: ThompsonsOS-AI-corresponding-source
+          name: ThompsonsOS-Unified-Linux-corresponding-source
           path: linux-source/
           if-no-files-found: error
           retention-days: 7
