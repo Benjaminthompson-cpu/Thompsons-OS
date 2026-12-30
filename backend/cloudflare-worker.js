@@ -92,7 +92,7 @@ async function searchWeb(message, apiKey) {
     let dedupeKey;
     try {
       const parsed = new URL(url);
-      dedupeKey = parsed.hostname + parsed.pathname.replace(/\\/$/, "");
+      dedupeKey = parsed.hostname + parsed.pathname.replace(/\/$/, "");
     } catch {
       continue;
     }
