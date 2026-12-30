@@ -1,67 +1,464 @@
-name: Build Thompsons OS for iPhone — Linux Apps
+name: Build Thompsons OS for iPhone — Windows Apps
 
 on:
-  workflow_dispatch:
   push:
-    branches: [ experimental/linux-apps ]
+    branches: [ experimental/windows-apps ]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ipa-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+# A complete IPA cache is scoped by the checked-out tree and build environment.
+# Native libraries and runtime components have separate source/SDK caches.
+# xcode-27: the ntdll unix side uses iOS 27 SDK fields (rusage_info_v6.ri_page_wait_time_mach).
+
+# ml-erE368: FEX pins rpmalloc at f7f3e0b, which no willfaust/rpmalloc branch contains. Every git
+# call in every job (actions/checkout's submodule fetch too) fetches it from the copy kept on
+# camhoc/Madeira branch fix/rpmalloc-madeira-0.2.180; the pinned SHA is unchanged.
+# Off switch: repository variable MADEIRA_RPMALLOC_MIRROR = 0 (see tools/build/rpmalloc-mirror.sh).
+env:
+  GIT_CONFIG_COUNT: ${{ vars.MADEIRA_RPMALLOC_MIRROR == '0' && '0' || '1' }}
+  GIT_CONFIG_KEY_0: url.https://github.com/camhoc/Madeira.git.insteadOf
+  GIT_CONFIG_VALUE_0: https://github.com/willfaust/rpmalloc.git
+
 jobs:
-  build:
+  plan:
     runs-on: xcode-27
-    timeout-minutes: 45
+    outputs:
+      ipa: ${{ steps.key.outputs.ipa }}
+      reuse: 'false'
+      sdk: ${{ steps.sdk.outputs.key }}
+      ipaenv: ${{ steps.sdk.outputs.ipa }}
     steps:
       - uses: actions/checkout@v4
-      - name: Verify free runner and install build tools if needed
+        with:
+          repository: willfaust/Madeira
+          ref: 230497ba900a6f5ca8d2588a76607235aa898e12
+          persist-credentials: false
+      - name: Check build reuse rules
+        run: |
+          python3 tests/host/check-build-inputs.py
+          python3 tests/host/check-ci-component-keys.py
+          python3 tests/host/check-ffmpeg-source-reuse.py
+          cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -pthread -I madeira-d3d12/src madeira-d3d12/tests/native/dxil_cache_test.c -o "$RUNNER_TEMP/dxil-cache-test"
+          "$RUNNER_TEMP/dxil-cache-test"
+          python3 tests/host/check-ci-llvm-cache.py
+          python3 tests/host/check-clean-bootstrap.py
+          python3 tests/host/check-app-link-inputs.py
+          python3 tests/host/check-runtime-components.py
+          python3 tests/host/check-wow-routes.py
+          python3 tests/host/check-recommendation-data.py
+          python3 tests/host/check-dxmt-d9-vb-range.py
+      - name: Check touch control layouts and editor
+        run: python3 tests/host/check-control-presets.py
+      - name: Check shell function definitions precede their calls
+        run: |
+          python3 tests/host/check-sh-functions-defined-first.py --self-test
+          python3 tests/host/check-sh-functions-defined-first.py
+      - name: Check Steam connection recovery
+        if: hashFiles('tests/host/check-steam-cm-transport.py') != ''
+        run: python3 tests/host/check-steam-cm-transport.py
+      - id: sdk
+        run: bash tools/build/ci-input-key.sh
+      - id: key
+        run: echo "ipa=thompsons-windows-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.sdk.outputs.ipa }}-$(git rev-parse 'HEAD^{tree}')-${{ github.sha }}" >> "$GITHUB_OUTPUT"
+      - id: ipa
+        uses: actions/cache/restore@v4
+        with:
+          key: ${{ steps.key.outputs.ipa }}
+          path: dist/Madeira.ipa
+          lookup-only: true
+
+  reuse:
+    needs: plan
+    if: needs.plan.outputs.reuse == 'true'
+    runs-on: xcode-27
+    env:
+      MADEIRA_PLANNED_SDK: ${{ needs.plan.outputs.sdk }}
+      MADEIRA_RUNTIME_SDK: ${{ needs.plan.outputs.sdk }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: willfaust/Madeira
+          ref: 230497ba900a6f5ca8d2588a76607235aa898e12
+          persist-credentials: false
+      - id: sdk
+        run: bash tools/build/ci-input-key.sh
+      - uses: actions/cache/restore@v4
+        with:
+          key: ${{ needs.plan.outputs.ipa }}
+          path: dist/Madeira.ipa
+          fail-on-cache-miss: true
+      - name: Validate cached IPA
+        run: |
+          test -s dist/Madeira.ipa
+          unzip -tq dist/Madeira.ipa
+          python3 tools/build/runtime-components.py ipa dist/Madeira.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ThompsonsWindows-unsigned-ipa
+          path: dist/ThompsonsWindows-unsigned.ipa
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+          compression-level: 0
+
+  llvm:
+    needs: plan
+    if: needs.plan.outputs.reuse != 'true'
+    runs-on: xcode-27
+    env:
+      MADEIRA_PLANNED_SDK: ${{ needs.plan.outputs.sdk }}
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: willfaust/Madeira
+          ref: 230497ba900a6f5ca8d2588a76607235aa898e12
+          persist-credentials: false
+      - id: sdk
+        run: bash tools/build/ci-input-key.sh
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          key: plan19-${{ runner.os }}-${{ runner.arch }}-${{ steps.sdk.outputs.key }}-llvm-ios-15.0.7-${{ hashFiles('tools/build/build-llvm-ios.sh') }}
+          path: |
+            toolchains/llvm-ios-build/.madeira-cache.sha256
+            toolchains/llvm-ios-build/lib/*.a
+            toolchains/llvm-ios-build/include
+            toolchains/llvm-project/llvm/include
+      - name: Build LLVM for iOS
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          brew install ninja || true
+          tools/build/build-llvm-ios.sh
+      - name: Retain LLVM outputs for this run
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-llvm-${{ steps.sdk.outputs.key }}
+          path: |
+            toolchains/llvm-ios-build/.madeira-cache.sha256
+            toolchains/llvm-ios-build/lib/*.a
+            toolchains/llvm-ios-build/include
+            toolchains/llvm-project/llvm/include
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  fex:
+    needs: plan
+    if: needs.plan.outputs.reuse != 'true'
+    runs-on: xcode-27
+    env:
+      MADEIRA_PLANNED_SDK: ${{ needs.plan.outputs.sdk }}
+    timeout-minutes: 360
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: willfaust/Madeira
+          ref: 230497ba900a6f5ca8d2588a76607235aa898e12
+          persist-credentials: false
+      - id: sdk
+        run: bash tools/build/ci-input-key.sh
+      - id: key
+        run: echo "key=fex-ios-$(git rev-parse HEAD:FEX)-${{ hashFiles('tools/build/build-fex-ios.sh', 'build/fex-ios/build.sh', 'build/fex-patches/**') }}" >> "$GITHUB_OUTPUT"
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          key: plan19-${{ steps.sdk.outputs.key }}-${{ steps.key.outputs.key }}
+          path: |
+            FEX/build-ios
+            !FEX/build-ios/**/*.o
+      - name: Build FEX for iOS
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          brew install ninja || true
+          git submodule update --init --recursive --depth 1 FEX
+          tools/build/build-fex-ios.sh
+      - name: Retain FEX outputs for this run
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-fex-${{ steps.sdk.outputs.key }}
+          path: |
+            FEX/build-ios
+            !FEX/build-ios/**/*.o
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  i386:
+    needs: plan
+    if: needs.plan.outputs.reuse != 'true'
+    runs-on: xcode-27
+    env:
+      MADEIRA_PLANNED_SDK: ${{ needs.plan.outputs.sdk }}
+    timeout-minutes: 360
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: willfaust/Madeira
+          ref: 230497ba900a6f5ca8d2588a76607235aa898e12
+          persist-credentials: false
+      - id: sdk
+        run: bash tools/build/ci-input-key.sh
+      - id: key
+        run: echo "key=i386-windows-$(git rev-parse HEAD:wine)-$(git rev-parse HEAD:dxmt)-${{ hashFiles('build/wine-i386/**', 'third-party/cnc-ddraw/**', 'third-party/d3d8to9/**', 'build/dxmt-patches/**', 'tools/build/setup-llvm-mingw.sh', 'tools/build/build-shader-headers.sh') }}" >> "$GITHUB_OUTPUT"
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          key: plan19-${{ steps.sdk.outputs.key }}-${{ steps.key.outputs.key }}
+          path: app/Madeira/i386-windows
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          key: mingw-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/build/setup-llvm-mingw.sh') }}
+          path: toolchains/llvm-mingw-*
+      - name: Build the 32-bit (i386) Windows DLLs
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          brew install meson ninja bison || true
+          export PATH="$(brew --prefix bison)/bin:$PATH"
+          git submodule update --init --depth 1 wine
+          git submodule update --init --recursive --depth 1 dxmt
+          tools/build/setup-llvm-mingw.sh
+          # DXMT's i386 build compiles Metal shaders: it needs the Metal toolchain
+          # and the Xcode 27 atomic fix that build-shader-headers.sh applies.
+          xcodebuild -downloadComponent MetalToolchain
+          tools/build/build-shader-headers.sh
+          build/wine-i386/build.sh
+      - if: failure()
+        run: tail -150 wine/build-i386/madeira-i386-build.log || true
+      - name: Retain i386 outputs for this run
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-i386-${{ steps.sdk.outputs.key }}
+          path: app/Madeira/i386-windows
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  runtime:
+    needs: [plan, llvm]
+    if: needs.plan.outputs.reuse != 'true'
+    runs-on: xcode-27
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [dock, windows, moltenvk, zink, mesa-d3d12, vulkan-pe, kosmickrisp]
+    env:
+      MADEIRA_PLANNED_SDK: ${{ needs.plan.outputs.sdk }}
+      MADEIRA_RUNTIME_SDK: ${{ needs.plan.outputs.sdk }}
+      MADEIRA_RUNTIME_REUSE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: willfaust/Madeira
+          ref: 230497ba900a6f5ca8d2588a76607235aa898e12
+          persist-credentials: false
+      - id: sdk
+        run: bash tools/build/ci-input-key.sh
+      - id: key
+        run: python3 tools/build/runtime-components.py key '${{ matrix.component }}' >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          key: ${{ steps.key.outputs.key }}
+          path: .runtime-cache/${{ matrix.component }}
+      - if: contains(fromJSON('["dock","windows","mesa-d3d12","vulkan-pe"]'), matrix.component)
+        uses: actions/cache@v4
+        with:
+          key: mingw-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/build/setup-llvm-mingw.sh') }}
+          path: toolchains/llvm-mingw-*
+      - if: matrix.component == 'windows'
+        uses: actions/download-artifact@v4
+        with:
+          name: native-llvm-${{ needs.plan.outputs.sdk }}
+          path: toolchains
+      - name: Build or verify runtime component
+        run: python3 tools/build/runtime-components.py build '${{ matrix.component }}'
+      # Each completed component survives a failure in another component or app.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runtime-${{ matrix.component }}
+          path: .runtime-cache
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  app:
+    needs: [plan, llvm, fex, i386, runtime]
+    if: needs.plan.outputs.reuse != 'true'
+    runs-on: xcode-27
+    env:
+      MADEIRA_PLANNED_SDK: ${{ needs.plan.outputs.sdk }}
+      MADEIRA_PLANNED_IPA: ${{ needs.plan.outputs.ipaenv }}
+      MADEIRA_RUNTIME_SDK: ${{ needs.plan.outputs.sdk }}
+      MADEIRA_RUNTIME_REUSE: '1'
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: willfaust/Madeira
+          ref: 230497ba900a6f5ca8d2588a76607235aa898e12
+          persist-credentials: false
+          submodules: recursive
+      - id: sdk
+        run: bash tools/build/ci-input-key.sh
+      - id: cache-llvm
+        uses: actions/cache/restore@v4
+        with:
+          key: plan19-${{ runner.os }}-${{ runner.arch }}-${{ steps.sdk.outputs.key }}-llvm-ios-15.0.7-${{ hashFiles('tools/build/build-llvm-ios.sh') }}
+          path: |
+            toolchains/llvm-ios-build/.madeira-cache.sha256
+            toolchains/llvm-ios-build/lib/*.a
+            toolchains/llvm-ios-build/include
+            toolchains/llvm-project/llvm/include
+      - id: cache-fex
+        uses: actions/cache/restore@v4
+        with:
+          key: plan19-${{ steps.sdk.outputs.key }}-${{ needs.fex.outputs.key }}
+          path: |
+            FEX/build-ios
+            !FEX/build-ios/**/*.o
+      - id: cache-i386
+        uses: actions/cache/restore@v4
+        with:
+          key: plan19-${{ steps.sdk.outputs.key }}-${{ needs.i386.outputs.key }}
+          path: app/Madeira/i386-windows
+      # These artifacts belong to this workflow run and the planned SDK.
+      - name: Recover LLVM outputs from this run
+        if: steps.cache-llvm.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: native-llvm-${{ needs.plan.outputs.sdk }}
+          path: toolchains
+      - name: Recover FEX outputs from this run
+        if: steps.cache-fex.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: native-fex-${{ needs.plan.outputs.sdk }}
+          path: FEX/build-ios
+      - name: Recover i386 outputs from this run
+        id: transfer-i386
+        if: steps.cache-i386.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: native-i386-${{ needs.plan.outputs.sdk }}
+          path: app/Madeira/i386-windows
+      # Independent caches retain libraries whose own build inputs have not changed.
+      - id: pins
+        run: |
+          echo "wine=$(git rev-parse HEAD:wine)" >> "$GITHUB_OUTPUT"
+          echo "dxmt=$(git rev-parse HEAD:dxmt)" >> "$GITHUB_OUTPUT"
+      # Seed the split caches only when every legacy input still matches.
+      - uses: actions/cache/restore@v4
+        with:
+          key: plan19-${{ steps.sdk.outputs.key }}-deps-v2-${{ hashFiles('build/gnutls-ios/**', 'build/ffmpeg/build.sh', 'build/ffmpeg/src/**', 'build/freetype-ios/build.sh', 'tools/build/build-freetype-ios.sh', 'tools/build/setup-llvm-mingw.sh') }}
+          path: |
+            toolchains/llvm-mingw-*
+            toolchains/gnutls-ios
+            build/gnutls-ios/obj/*.done
+            toolchains/ffmpeg-ios
+            build/ffmpeg/obj
+            build/freetype-ios/build
+            research/freetype
+      - id: cache-mingw
+        uses: actions/cache@v4
+        with:
+          key: mingw-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/build/setup-llvm-mingw.sh') }}
+          path: toolchains/llvm-mingw-*
+      - id: cache-gnutls
+        uses: actions/cache@v4
+        with:
+          key: plan19-${{ steps.sdk.outputs.key }}-gnutls-${{ hashFiles('build/gnutls-ios/build.sh', 'build/gnutls-ios/src/**', 'tools/build/sync-gnutls-libs.sh') }}
+          path: |
+            toolchains/gnutls-ios
+            build/gnutls-ios/obj/*.done
+      - id: cache-ffmpeg
+        uses: actions/cache@v4
+        with:
+          key: plan19-${{ steps.sdk.outputs.key }}-ffmpeg-${{ hashFiles('build/ffmpeg/build.sh', 'build/ffmpeg/src/**') }}
+          path: |
+            toolchains/ffmpeg-ios
+            build/ffmpeg/obj
+      - id: cache-freetype
+        uses: actions/cache@v4
+        with:
+          key: plan19-${{ steps.sdk.outputs.key }}-freetype-${{ hashFiles('build/freetype-ios/build.sh', 'tools/build/build-freetype-ios.sh') }}
+          path: |
+            build/freetype-ios/build
+            research/freetype
+      - id: cache-rppairing
+        uses: actions/cache@v4
+        with:
+          key: plan19-${{ steps.sdk.outputs.rust }}-rppairing-${{ hashFiles('build/rppairing-ios/**', '.cargo/**', 'rust-toolchain', 'rust-toolchain.toml') }}
+          path: |
+            app/Madeira/libmadeira_rppairing.a
+            app/Madeira/legal/LICENSES-rppairing-crates.txt
+      - id: cache-xodus
+        uses: actions/cache@v4
+        with:
+          key: plan19-${{ steps.sdk.outputs.rust }}-xodus-${{ hashFiles('build/xodus-ios/**', '.cargo/**', 'rust-toolchain', 'rust-toolchain.toml') }}
+          path: |
+            app/Madeira/libmadeira_xodus.a
+      - uses: actions/cache@v4
+        with:
+          key: plan19-${{ steps.sdk.outputs.key }}-wine-host-${{ steps.pins.outputs.wine }}-${{ hashFiles('tools/build/build-wine.sh', 'tools/build/setup-llvm-mingw.sh') }}
+          path: |
+            wine/build-macos
+            wine/build-arm64ec
+      - uses: actions/cache@v4
+        with:
+          key: plan19-${{ steps.sdk.outputs.graphics }}-dxmt-ios-${{ steps.pins.outputs.dxmt }}-${{ steps.pins.outputs.wine }}-${{ hashFiles('build/dxmt-ios/build.sh', 'build/dxmt-patches/**', 'tools/build/build-dxmt-ios.sh', 'tools/build/build-shader-headers.sh', 'tools/build/build-llvm-ios.sh', 'build/madeira-d3d12/deps.sh', 'madeira-d3d12/src/**', 'madeira-d3d12/tests/native/**', 'madeira-d3d12/third_party/**', 'app/Madeira/d3d12/**') }}
+          path: |
+            app/Madeira/libdxmt_combined.a
+            build/dxmt-ios/shader-headers
+      - name: Rebuild missing 32-bit DLLs
+        if: steps.cache-i386.outputs.cache-hit != 'true' && steps.transfer-i386.outcome != 'success'
+        run: |
+          brew install meson ninja bison
+          export PATH="$(brew --prefix bison)/bin:$PATH"
+          tools/build/setup-llvm-mingw.sh
+          xcodebuild -downloadComponent MetalToolchain
+          tools/build/build-shader-headers.sh
+          build/wine-i386/build.sh
+      - name: Recover runtime components from this run
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: runtime-*
+          path: .runtime-cache
+          merge-multiple: true
+      - name: Check out Thompsons desktop
+        uses: actions/checkout@v4
+        with:
+          repository: Benjaminthompson-cpu/Thompsons-OS
+          ref: ${{ github.sha }}
+          path: _thompsons
+          persist-credentials: false
+      - name: Integrate the existing desktop with actual Windows app engine
         shell: bash
         run: |
           set -euo pipefail
-          xcodebuild -version
-          xcodebuild -showsdks
-          export HOMEBREW_NO_AUTO_UPDATE=1
-          if command -v brew >/dev/null; then
-            for pair in meson:meson ninja:ninja cmake:cmake pkg-config:pkgconf; do
-              tool=${pair%%:*}
-              package=${pair#*:}
-              command -v "$tool" >/dev/null || brew install "$package"
-            done
-            if ! command -v ld.lld >/dev/null; then
-              brew list lld >/dev/null 2>&1 || brew install lld
-              echo "$(brew --prefix lld)/bin" >> "$GITHUB_PATH"
-            fi
-            if ! command -v rustup >/dev/null; then
-              brew list rustup >/dev/null 2>&1 || brew install rustup
-              echo "$(brew --prefix rustup)/bin" >> "$GITHUB_PATH"
-            fi
-          fi
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          echo "DEVELOPER_DIR=$(xcode-select -p)" >> "$GITHUB_ENV"
-      - name: Check interpreter dependencies and Rust target
-        shell: bash
-        run: |
-          set -euo pipefail
-          for tool in git meson ninja cmake python3 pkg-config ld.lld rustup; do
-            command -v "$tool"
-          done
-          rustup toolchain install stable --profile minimal
-          rustup target add --toolchain stable aarch64-apple-ios
-          command -v cargo
-          echo "RUSTUP_TOOLCHAIN=stable" >> "$GITHUB_ENV"
-      - name: Fetch exact LinuxRunner release source
-        shell: bash
-        run: |
-          set -euo pipefail
-          git clone --depth 1 --branch v1.1.3 https://github.com/mxhm11cr/LinuxRunner.git "$RUNNER_TEMP/linuxrunner"
-          test "$(git -C "$RUNNER_TEMP/linuxrunner" rev-parse HEAD)" = daf214f8cc3c97ac2277626e04820e72d0f4ef3b
-          git -C "$RUNNER_TEMP/linuxrunner" submodule update --init --recursive --checkout -- deps/libapps deps/libarchive deps/glslang deps/spirv-cross
-          python3 LinuxApps/integrate.py "$GITHUB_WORKSPACE" "$RUNNER_TEMP/linuxrunner"
-          bash -n "$RUNNER_TEMP/linuxrunner/scripts/build-ipa.sh"
-      - name: Prepare existing Thompsons wallpapers
-        shell: bash
-        run: |
-          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 230497ba900a6f5ca8d2588a76607235aa898e12
+          python3 _thompsons/WindowsApps/integrate.py "$GITHUB_WORKSPACE/_thompsons" "$GITHUB_WORKSPACE"
+          bash -n tools/build/package-ipa.sh
           mkdir -p "$RUNNER_TEMP/thompsons-wallpapers"
           cd "$RUNNER_TEMP/thompsons-wallpapers"
           curl -fL --retry 3 "https://images.unsplash.com/photo-1470770841072-f978cf4d019e?auto=format&fit=crop&w=2400&q=90" -o aurora-peaks.jpg
@@ -70,60 +467,66 @@ jobs:
           curl -fL --retry 3 "https://images.unsplash.com/photo-1448375240586-882707db888b?auto=format&fit=crop&w=2400&q=90" -o emerald-coast.jpg
           curl -fL --retry 3 "https://images.unsplash.com/photo-1501785888041-af3ef285b470?auto=format&fit=crop&w=2400&q=90" -o golden-dunes.jpg
           curl -fL --retry 3 "https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=2400&q=90" -o glacier-blue.jpg
-      - name: Build real interpreter/software Linux Apps IPA
+          echo "THOMPSONS_WALLPAPERS=$RUNNER_TEMP/thompsons-wallpapers" >> "$GITHUB_ENV"
+      - name: Install free Rust target for the upstream runtime
         shell: bash
         run: |
+          if ! command -v rustup >/dev/null; then brew install rustup; fi
+          rustup toolchain install stable --profile minimal
+          rustup target add --toolchain stable aarch64-apple-ios
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          echo "RUSTUP_TOOLCHAIN=stable" >> "$GITHUB_ENV"
+      - name: Build unsigned Windows edition IPA
+        run: tools/build-ipa.sh
+      - name: Verify Windows runtime and independent app ID
+        run: |
           set -euo pipefail
-          cd "$RUNNER_TEMP/linuxrunner"
-          export LINUXRUNNER_JIT=NO LINUXRUNNER_VIRGL=NO
-          export BUNDLE_ID=com.thompsons.os ARTIFACT_NAME=ThompsonsOS-unsigned
-          export RELEASE_DIR="$GITHUB_WORKSPACE/linux-release"
-          export THOMPSONS_WALLPAPERS="$RUNNER_TEMP/thompsons-wallpapers"
-          scripts/build-ipa.sh --unsigned
-          test -f "$RELEASE_DIR/ThompsonsOS-unsigned.ipa"
-          unzip -tq "$RELEASE_DIR/ThompsonsOS-unsigned.ipa"
-          python3 - "$RELEASE_DIR/ThompsonsOS-unsigned.ipa" <<'PY'
-          import plistlib, sys, zipfile
-          with zipfile.ZipFile(sys.argv[1]) as z:
-              p=plistlib.loads(z.read("Payload/LinuxRunner.app/Info.plist"))
-              assert p["CFBundleIdentifier"] == "com.thompsons.os", p
-              assert p["CFBundleDisplayName"] == "Thompsons OS", p
-              assert "LinuxRunnerRootfsSHA256" in p
-              assert not any("qemu-aarch64-softmmu.framework" in n for n in z.namelist())
-          print("Verified app identity, LinuxRunner rootfs metadata and absence of QEMU system VM.")
+          unzip -tq dist/Madeira.ipa
+          python3 - <<'PY'
+          import plistlib, zipfile
+          with zipfile.ZipFile('dist/Madeira.ipa') as z:
+              root = "Payload/Madeira.app/"
+              p = plistlib.loads(z.read(root + "Info.plist"))
+              assert p["CFBundleIdentifier"] == "com.thompsons.os.windows", p
+              assert p["CFBundleDisplayName"] == "Thompsons Windows", p
+              assert root + "arm64ec-windows/ntdll.dll" in z.namelist()
+              assert root + "arm64ec-windows/xtajit64.dll" in z.namelist()
+              assert root + "prefix-template.tar.gz" in z.namelist()
+              assert any(n.startswith(root + "i386-windows/") and n.endswith(".dll") for n in z.namelist())
+              assert not any("MadeiraTunnel.appex" in n or "qemu-aarch64-softmmu.framework" in n for n in z.namelist())
+          print("Validated Windows engine, 32/64-bit files, identity, and no system VM.")
           PY
-      - name: Prepare corresponding source and licences
-        shell: bash
+          cp dist/Madeira.ipa dist/ThompsonsWindows-unsigned.ipa
+      - name: Prepare exact corresponding source and licence documents
         run: |
           set -euo pipefail
-          mkdir -p linux-source
-          git archive HEAD | gzip > linux-source/ThompsonsOS-source.tar.gz
-          git -C "$RUNNER_TEMP/linuxrunner" add -N app/LinuxRunner/ThompsonsDesktop.swift
-          git -C "$RUNNER_TEMP/linuxrunner" diff --binary > linux-source/LinuxRunner-integration.patch
-          git -C "$RUNNER_TEMP/linuxrunner" submodule status --recursive > linux-source/pinned-submodules.txt
-          cp "$RUNNER_TEMP/linuxrunner/LICENSE.md" "$RUNNER_TEMP/linuxrunner/LICENSE.IOS" "$RUNNER_TEMP/linuxrunner/THIRD_PARTY_NOTICES.md" linux-source/
-          cp LinuxApps/README.md linux-source/BUILD-AND-SOURCE.md
-          cp linux-release/source-revision.txt linux-source/
-          cp linux-release/source-files.sha256 linux-source/
-          curl -fL --retry 3 "https://github.com/mxhm11cr/LinuxRunner/releases/download/v1.1.3/LinuxRunner-1.1.3-source.tar.gz" -o linux-source/LinuxRunner-1.1.3-source.tar.gz
-          printf '%s  %s\n' c800493db68e692dced4a07b7be2df91ef58245ce7f08bd0f421d1c2e89b0798 linux-source/LinuxRunner-1.1.3-source.tar.gz | shasum -a 256 -c -
+          mkdir -p corresponding-source
+          git -C _thompsons archive HEAD | gzip > corresponding-source/ThompsonsOS-Windows-source.tar.gz
+          git add -N app/Madeira/ThompsonsDesktop.swift
+          git diff --binary -- app/Madeira/ThompsonsDesktop.swift app/Madeira/MadeiraApp.swift app/Madeira/Info.plist app/Madeira/Madeira.entitlements app/Madeira.xcodeproj/project.pbxproj tools/build/package-ipa.sh > corresponding-source/Thompsons-Windows-integration.patch
+          git submodule status --recursive > corresponding-source/pinned-submodules.txt
+          cp _thompsons/WindowsApps/README.md corresponding-source/BUILD-AND-SOURCE.md
+          curl -fL --retry 3 https://github.com/willfaust/Madeira/releases/download/v0.3.31/Madeira-0.3.31-source.zip -o corresponding-source/Madeira-0.3.31-source.zip
+          echo "595ce7431fe72b91d85f720c8de7fba079d3d3a2a0b2d42586d7aeff63156483  corresponding-source/Madeira-0.3.31-source.zip" | shasum -a 256 -c -
+          curl -fL --retry 3 https://github.com/willfaust/Madeira/releases/download/v0.3.31/Madeira-0.3.31-soundfont-source.zip -o corresponding-source/Madeira-0.3.31-soundfont-source.zip
+          echo "854d3aaf4d018bb3da4999445fd5d6beb7a376143add62c006f4c24983abce59  corresponding-source/Madeira-0.3.31-soundfont-source.zip" | shasum -a 256 -c -
+          cp LICENSE LICENSE-EXCEPTION.md docs/LICENSING.md corresponding-source/
       - uses: actions/upload-artifact@v4
         with:
-          name: ThompsonsOS-unsigned-ipa
-          path: linux-release/ThompsonsOS-unsigned.ipa
-          if-no-files-found: error
-          retention-days: 7
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ThompsonsOS-LinuxApps-corresponding-source
-          path: linux-source/
+          name: ThompsonsWindows-corresponding-source
+          path: corresponding-source/
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
-      - uses: actions/upload-artifact@v4
-        if: always()
+      - uses: actions/cache/save@v4
         with:
-          name: LinuxApps-build-log
-          path: linux-release/archive.log
-          if-no-files-found: ignore
+          key: ${{ needs.plan.outputs.ipa }}
+          path: dist/Madeira.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ThompsonsWindows-unsigned-ipa
+          path: dist/ThompsonsWindows-unsigned.ipa
+          if-no-files-found: error
+          overwrite: true
           retention-days: 7
+          compression-level: 0
