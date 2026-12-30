@@ -894,7 +894,7 @@ struct AIAgentPanel: View {
     @State private var isSending = false
     @State private var connectionMessage = "Backend not connected"
     @State private var messages: [(String, Bool)] = [
-        ("Hi! I'm Thompsons AI Agent. Connect your private backend below to enable AI answers and live web research. Your OpenAI key stays on the server, not in this app.", false)
+        ("Hi! I'm Thompsons AI Agent. Connect your private Cloudflare Worker below for AI answers and optional live web search. Your backend secrets stay in Cloudflare, not in this app.", false)
     ]
     private let suggestions = ["Research today's technology news", "Find legal ways to watch live BBC News", "Where can I stream a film?", "Explain how hand tracking works", "Open Files", "Show notifications"]
 
@@ -924,7 +924,7 @@ struct AIAgentPanel: View {
                 let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
                 if http.statusCode == 200, let answer = object?["reply"] as? String {
                     messages.append((answer, false))
-                    connectionMessage = "Connected · AI and web research ready"
+                    connectionMessage = (object?["webSearch"] as? Bool == true) ? "Connected · web search used for this reply" : "Connected · AI chat ready"
                 } else {
                     messages.append(((object?["error"] as? String) ?? "The backend returned HTTP \(http.statusCode).", false))
                     connectionMessage = "Backend request failed"
@@ -972,7 +972,7 @@ struct AIAgentPanel: View {
                 .buttonStyle(.bordered)
                 .tint(.accentColor)
                 Text(connectionMessage).font(.caption.weight(.semibold)).foregroundStyle(connectionMessage.contains("Saved securely") ? .green : .secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 4)
-                Text("The app token is stored in iPhone Keychain. Your OpenAI API key belongs only in the backend's encrypted secret settings.").font(.caption2).foregroundStyle(.secondary)
+                Text("Your app access token is stored in iPhone Keychain. The Jina search key stays in Cloudflare's encrypted Worker secrets.").font(.caption2).foregroundStyle(.secondary)
             }.padding(.horizontal, 14).padding(.bottom, 10)
             Divider()
             ScrollView {
@@ -1000,7 +1000,7 @@ struct AIAgentPanel: View {
                 TextField("Ask anything or give an OS command…", text: $prompt, axis: .vertical).lineLimit(1...3).focused($focusedConnectionField, equals: .prompt).submitLabel(.send).textFieldStyle(.plain).padding(11).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 13)).onSubmit { send(prompt) }
                 Button { send(prompt) } label: { Image(systemName: "arrow.up.circle.fill").font(.system(size: 30)).foregroundStyle(.tint) }.disabled(prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSending)
             }.padding(12)
-            Text("AI and web search use your OpenAI API billing. Streaming help prioritises official services; availability and regional rights can change.").font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 16).padding(.bottom, 10)
+            Text("AI replies use Cloudflare Workers AI. Live web search is provided by Jina when needed. Streaming help prioritises official services; availability and regional rights can change.").font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 16).padding(.bottom, 10)
         }
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
