@@ -888,14 +888,15 @@ final class AIAgentTokenStore {
         guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data, let value = String(data: data, encoding: .utf8) else { return "" }
         return value
     }
-    func save(_ value: String) {
+    @discardableResult
+    func save(_ value: String) -> Bool {
         let key: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
         SecItemDelete(key as CFDictionary)
-        guard !value.isEmpty else { return }
+        guard !value.isEmpty else { return false }
         var item = key
         item[kSecValueData as String] = Data(value.utf8)
         item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(item as CFDictionary, nil)
+        return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
     }
 }
 
@@ -967,12 +968,24 @@ struct AIAgentPanel: View {
                 TextField("https://your-worker.workers.dev", text: $endpoint).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).padding(10).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
                 SecureField("Private app access token", text: $accessToken).textInputAutocapitalization(.never).autocorrectionDisabled().padding(10).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
                 Button {
-                    endpoint = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
-                    AIAgentTokenStore.shared.save(accessToken.trimmingCharacters(in: .whitespacesAndNewlines))
-                    connectionMessage = endpoint.isEmpty || accessToken.isEmpty ? "Backend details needed" : "Connection details saved on this device"
+                    let cleanEndpoint = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let cleanToken = accessToken.trimmingCharacters(in: .whitespacesAndNewlines)
+                    endpoint = cleanEndpoint
+                    guard let url = URL(string: cleanEndpoint), url.scheme == "https", url.host != nil, !cleanToken.isEmpty else {
+                        connectionMessage = "Please enter a valid HTTPS URL and access token."
+                        return
+                    }
+                    if AIAgentTokenStore.shared.save(cleanToken) {
+                        connectionMessage = "Saved securely on this iPhone"
+                    } else {
+                        connectionMessage = "Could not save token to iPhone Keychain"
+                    }
                 } label: {
-                    Label("Save connection securely", systemImage: "lock.fill").font(.caption.weight(.semibold)).frame(maxWidth: .infinity).padding(10).background(.tint.opacity(0.18), in: RoundedRectangle(cornerRadius: 10))
-                }.buttonStyle(.plain)
+                    Label("Save connection securely", systemImage: "lock.fill").font(.caption.weight(.semibold)).frame(maxWidth: .infinity).padding(10).background(.tint.opacity(0.18), in: RoundedRectangle(cornerRadius: 10)).contentShape(Rectangle())
+                }
+                .buttonStyle(.bordered)
+                .tint(.accentColor)
+                Text(connectionMessage).font(.caption.weight(.semibold)).foregroundStyle(connectionMessage.contains("Saved securely") ? .green : .secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 4)
                 Text("The app token is stored in iPhone Keychain. Your OpenAI API key belongs only in the backend's encrypted secret settings.").font(.caption2).foregroundStyle(.secondary)
             }.padding(.horizontal, 14).padding(.bottom, 10)
             Divider()
