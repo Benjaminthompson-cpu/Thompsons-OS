@@ -1,5 +1,6 @@
 // iPhone Duo display layout compatibility
 import SwiftUI
+import LocalAuthentication
 import PhotosUI
 import UniformTypeIdentifiers
 import WebKit
@@ -15,7 +16,7 @@ import QuickLook
 struct ThompsonsOSApp: App {
     var body: some Scene {
         WindowGroup {
-            ScaledDesktop()
+            ProtectedDesktop()
                 .preferredColorScheme(.dark)
         }
     }
@@ -65,6 +66,95 @@ private struct ScaledDesktop: View {
 
 // Keep home navigation adaptive to the available safe-area geometry across iPhone Duo poses.
 struct DesktopView: View {
+    @AppStorage("folderMap") private var folders = ""
+    @AppStorage("iconMap") private var symbols = ""
+    @AppStorage("widgetLarge") private var bigWidget = true
+    @AppStorage("widgetBelow") private var below = false
+    @AppStorage("widgetKind") private var widgetKind = "Day"
+    @AppStorage("autoDesktop") private var autoDesktop = false
+    @AppStorage("quickAI") private var quickAI = true
+    @State private var secondary: String?
+    @State private var split = 0.5
+    @State private var splitStart: CGFloat?
+    @State private var showingAI = false
+    @State private var aiLeft = false
+    @State private var windowScale: CGFloat = 0.82
+    @State private var initialScale: CGFloat?
+    @State private var cached = [String]()
+    private func mapped(_ raw: String) -> [String:String] {
+        (try? JSONDecoder().decode([String:String].self, from: Data(raw.utf8))) ?? [:]
+    }
+    private func entry(_ source: Binding<String>, _ app: String) -> Binding<String> {
+        Binding(get: { mapped(source.wrappedValue)[app] ?? "" }, set: { value in
+            var map = mapped(source.wrappedValue)
+            map[app] = String(value.prefix(32))
+            if let data = try? JSONEncoder().encode(map) { source.wrappedValue = String(decoding: data, as: UTF8.self) }
+        })
+    }
+    private var homeGroups: [String:String] {
+        mapped(folders).mapValues { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+    }
+    private var designOptions: some View {
+        Section("Widget") {
+            Picker("Content", selection: $widgetKind) {
+                ForEach(["Day","Clock","Calendar"], id: \.self) { Text($0) }
+            }
+            Toggle("Large widget", isOn: $bigWidget)
+            Toggle("Place below apps", isOn: $below)
+        }
+        Section("Folders and icons") {
+            Text("Give apps the same folder name to group them. Clear the name to remove an app.").font(.caption)
+            ForEach(apps, id: \.self) { app in
+                DisclosureGroup(app) {
+                    TextField("Folder name", text: entry($folders, app))
+                    Picker("Icon", selection: entry($symbols, app)) {
+                        Text("Original").tag("")
+                        ForEach(["heart.fill","star.fill","bolt.fill","moon.fill","flame.fill","leaf.fill","gamecontroller.fill","camera.fill","music.note","cloud.fill"], id: \.self) { symbol in
+                            Image(systemName: symbol).tag(symbol)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    private var dayCard: some View {
+        Button { open("Widgets") } label: {
+            HStack(spacing: 14) {
+                Image(systemName: widgetKind == "Clock" ? "clock.fill" : "calendar")
+                    .font(bigWidget ? .largeTitle : .title3)
+                VStack(alignment: .leading) {
+                    if widgetKind == "Clock" {
+                        TimelineView(.periodic(from: .now, by: 1)) { tick in Text(tick.date, style: .time).font(.title2) }
+                    } else {
+                        Text(widgetKind == "Day" ? "Your day at a glance" : Date.now.formatted(.dateTime.weekday(.wide))).font(.headline)
+                    }
+                    if bigWidget { Text(Date.now, style: .date).font(.subheadline) }
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+            }.padding(bigWidget ? 22 : 12).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
+        }.buttonStyle(.plain)
+    }
+    private var homeItems: some View {
+        let groups = homeGroups
+        return ForEach(orderedApps, id: \.self) { app in
+            if let folder = groups[app], !folder.isEmpty {
+                if orderedApps.first(where: { groups[$0] == folder }) == app {
+                    Menu {
+                        ForEach(orderedApps.filter { groups[$0] == folder }, id: \.self) { item in
+                            Button(item, systemImage: icon(for: item)) { open(item) }
+                        }
+                    } label: {
+                        VStack(spacing: 7) {
+                            Image(systemName: "folder.fill").font(.title).frame(width: 59,height: 59).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
+                            Text(folder).font(.caption).lineLimit(1)
+                        }.foregroundStyle(.white)
+                    }
+                }
+            } else { desktopIcon(app, large: true) }
+        }
+    }
+
     @AppStorage("thompsonsFullScreen") private var fullScreen = true
     @AppStorage("thompsonsWallpaper") private var wallpaper = "Aurora Peaks"
     @AppStorage("thompsonsTheme") private var theme = "Aurora Glass"
@@ -119,6 +209,7 @@ struct DesktopView: View {
                         Text("\(Int((iconScale * 100).rounded()))%").monospacedDigit()
                     }
                 }
+                designOptions
                 Section("Dock") {
                     ForEach(0..<6, id: \.self) { index in
                         Picker(index < 4 ? "Slot \(index + 1)" : "Wide only \(index + 1)", selection: dockSlot(index)) {
@@ -138,6 +229,7 @@ struct DesktopView: View {
                 Button("Reset Home Screen layout", role: .destructive) { resetHome = true }
                     .confirmationDialog("Restore the original layout?", isPresented: $resetHome) {
                         Button("Reset layout", role: .destructive) {
+                            folders = ""; symbols = ""; bigWidget = true; below = false; widgetKind = "Day"
                             savedAppOrder = ""
                             dockOrder = ""
                             homeColumns = 0
@@ -182,6 +274,7 @@ struct DesktopView: View {
     }
     private func minimizeApp() {
         guard let app = selectedApp else { return }
+        cached = [app]
         handTracking.stop()
         animate {
             minimizedApps.insert(app)
@@ -243,7 +336,7 @@ struct DesktopView: View {
             let isInnerDisplay = geometry.size.width >= 520
             ZStack {
             PremiumWallpaper(name: wallpaper, colors: wallpaperColors, imageName: wallpaperImageName).ignoresSafeArea()
-                .opacity(selectedApp != nil && isWindowMaximized ? 0 : 1)
+                .opacity(selectedApp != nil && isWindowMaximized && !autoDesktop ? 0 : 1)
             ZStack {
                 Group {
                     if selectedApp == nil && geometry.size.width > geometry.size.height {
@@ -335,6 +428,8 @@ struct DesktopView: View {
                 }
             }
         }
+        .onChange(of: selectedApp) { _, app in if app == nil { secondary = nil; showingAI = false } }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in cached = [] }
         .sheet(isPresented: $editingHome) { layoutEditor }
         .statusBarHidden(fullScreen)
         .persistentSystemOverlays(fullScreen ? .hidden : .automatic)
@@ -474,35 +569,91 @@ struct DesktopView: View {
         }
         }
 
-    @ViewBuilder
     private func appWindows(in geometry: GeometryProxy) -> some View {
-        ForEach(apps, id: \.self) { app in
-            AppWindow(
-                name: app,
-                handTracking: handTracking,
-                isMaximized: isWindowMaximized,
-                onMinimize: { minimizeApp() },
-                onToggleMaximize: { withAnimation(.spring(response: 0.3)) { isWindowMaximized.toggle() } },
-                onClose: { closeApp() },
-                onVoiceCommand: { handleVoiceCommand($0) },
-                onWindowDragChanged: { translation in
-                    guard !isWindowMaximized else { return }
-                    windowOffset = CGSize(width: dragStart.width + translation.width, height: dragStart.height + translation.height)
-                },
-                onWindowDragEnded: { dragStart = windowOffset }
-            )
-            .frame(
-                width: selectedApp == app && !isWindowMaximized ? geometry.size.width * 0.92 : geometry.size.width,
-                height: selectedApp == app && !isWindowMaximized ? geometry.size.height * 0.84 : geometry.size.height
-            )
-            .offset(selectedApp == app && !isWindowMaximized ? windowOffset : .zero)
-            .clipShape(RoundedRectangle(cornerRadius: isWindowMaximized ? 0 : 22))
-            .background(Color(uiColor: .systemBackground))
-            .opacity(selectedApp == app ? 1 : 0)
-            .allowsHitTesting(selectedApp == app)
-            .accessibilityHidden(selectedApp != app)
-            .zIndex(selectedApp == app ? 2 : 0)
-        }
+        let size = geometry.size
+        let wide = size.width >= 660
+        let paired = selectedApp != nil && secondary != nil && secondary != selectedApp
+        let floating = autoDesktop && wide && !paired && selectedApp != nil
+        let axis = wide ? size.width : size.height
+        let limit = min(0.5, (wide ? 310 : 230) / max(axis, 1))
+        let share = min(1 - limit, max(limit, CGFloat(split)))
+        let first = (axis - 14) * share
+        let second = axis - 14 - first
+        let ratio = floating ? windowScale : (isWindowMaximized ? 1 : 0.86)
+        let visible = apps.filter { $0 == selectedApp || (paired && $0 == secondary) || $0 == "AI Agent" || cached.contains($0) }
+        ZStack {
+            ForEach(visible, id: \.self) { app in
+                let right = paired && secondary == app
+                let active = selectedApp == app || right
+                let part = max(1, right ? second : first)
+                let shift = right ? (first + 14) / 2 : -(second + 14) / 2
+                let popup = showingAI && app == "AI Agent" && !active
+                let w = popup ? min(450, size.width * 0.94) : (paired ? (wide ? part : size.width) : size.width * ratio)
+                let h = popup ? size.height * 0.85 : (paired ? (wide ? size.height : part) : max(1, size.height - (floating ? 80 : 0)) * ratio)
+                let x = paired ? (wide ? shift : 0) : min((size.width-w)/2, max((w-size.width)/2, windowOffset.width))
+                let y = paired ? (wide ? 0 : shift) : min((size.height-h)/2 - (floating ? 80 : 0), max((h-size.height)/2, windowOffset.height))
+                AppWindow(name: app, handTracking: handTracking, isMaximized: !floating,
+                    onMinimize: { if right { secondary = nil } else { minimizeApp() } },
+                    onToggleMaximize: { isWindowMaximized.toggle() },
+                    onClose: {
+                        if right { secondary = nil }
+                        else if paired, let other = secondary { open(other) }
+                        else { closeApp() }
+                    }, onVoiceCommand: { handleVoiceCommand($0) },
+                    onWindowDragChanged: { delta in
+                        windowOffset = CGSize(width: dragStart.width + delta.width, height: dragStart.height + delta.height)
+                    }, onWindowDragEnded: { dragStart = windowOffset },
+                    partners: apps.filter { $0 != app }, paired: paired,
+                    pair: { choice in selectedApp = app; secondary = choice; showingAI = false; split = 0.5 })
+                    .frame(width: w, height: h)
+                    .background(Color(uiColor: .systemBackground))
+                    .clipShape(RoundedRectangle(cornerRadius: floating || popup ? 18 : 0))
+                    .overlay(alignment: .bottomTrailing) {
+                        if floating && active {
+                            Image(systemName: "arrow.up.left.and.arrow.down.right").padding(10).background(.regularMaterial, in: Circle())
+                                .gesture(DragGesture().onChanged { drag in
+                                    if initialScale == nil { initialScale = windowScale }
+                                    windowScale = min(1, max(0.55, (initialScale ?? windowScale) + 2 * drag.translation.width / size.width))
+                                }.onEnded { _ in initialScale = nil })
+                        }
+                    }
+                    .offset(x: popup ? 0 : x, y: popup ? 0 : y)
+                    .opacity(active || popup ? 1 : 0)
+                    .allowsHitTesting(active || popup)
+                    .accessibilityHidden(!active && !popup)
+                    .zIndex(popup ? 5 : (active ? 2 : 0))
+            }
+            if paired {
+                Rectangle().fill(.regularMaterial)
+                    .frame(width: wide ? 14 : size.width, height: wide ? size.height : 14)
+                    .overlay { Capsule().fill(.secondary).frame(width: wide ? 4 : 44, height: wide ? 44 : 4) }
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture().onChanged { drag in
+                        if splitStart == nil { splitStart = share }
+                        let delta = wide ? drag.translation.width : drag.translation.height
+                        split = Double(min(1-limit,max(limit,(splitStart ?? share) + delta / max(1,axis-14))))
+                    }.onEnded { _ in splitStart = nil })
+                    .offset(x: wide ? first+7-size.width/2 : 0, y: wide ? 0 : first+7-size.height/2).zIndex(3)
+            }
+            if floating && !showingAI {
+                HStack(spacing: 14) {
+                    Button { minimizeApp() } label: { Image(systemName: "house.fill").frame(width: 40,height: 40) }
+                    ForEach(dockApps, id: \.self) { item in dockIconButton(item, size: 38) }
+                }.padding(8).background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 5).frame(maxHeight: .infinity,alignment: .bottom).zIndex(3)
+            }
+            if showingAI {
+                Color.black.opacity(0.45).onTapGesture { showingAI = false }.zIndex(4)
+            }
+            if (quickAI || showingAI) && selectedApp != "AI Agent" && secondary != "AI Agent" {
+                Button { showingAI.toggle() } label: {
+                    Image(systemName: showingAI ? "xmark" : "sparkles").font(.headline).frame(width: 44,height: 44)
+                        .background(themeAccent.gradient, in: Circle()).foregroundStyle(.white)
+                }.accessibilityLabel(showingAI ? "Dismiss AI" : "Ask AI Agent")
+                .contextMenu { Button("Switch side") { aiLeft.toggle() } }
+                .padding(8).frame(maxWidth: .infinity,maxHeight: .infinity,alignment: aiLeft ? .leading : .trailing).zIndex(6)
+            }
+        }.frame(width: size.width,height: size.height)
     }
 
     @ViewBuilder
@@ -538,30 +689,12 @@ struct DesktopView: View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 22) {
                 if !showLauncher {
-                    if homeWidget {
-                    Button { open("Widgets") } label: {
-                        HStack(spacing: 14) {
-                            ZStack {
-                                RoundedRectangle(cornerRadius: 17).fill(.white.opacity(0.14))
-                                Image(systemName: "cloud.sun.fill").font(.system(size: 28, weight: .medium))
-                                    .symbolRenderingMode(.palette).foregroundStyle(.yellow, .white)
-                            }.frame(width: 58, height: 58)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Your day at a glance").font(.headline.weight(.semibold))
-                                Text("Weather, calendar and useful widgets").font(.caption).foregroundStyle(.white.opacity(0.72))
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.white.opacity(0.65))
-                        }
-                        .padding(14)
-                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 23, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 23, style: .continuous).stroke(.white.opacity(0.14), lineWidth: 1))
-                    }.buttonStyle(.plain)
-                    }
+                    if homeWidget && !below { dayCard }
                     LazyVGrid(columns: columns, spacing: isInnerDisplay ? 24 : 19) {
-                        ForEach(orderedApps, id: \.self) { app in desktopIcon(app, large: true) }
+                        homeItems
                     }
                     .padding(.top, 4)
+                    if homeWidget && below { dayCard }
                 } else {
                     VStack(alignment: .leading, spacing: 15) {
                         HStack {
@@ -772,6 +905,10 @@ struct DesktopView: View {
     }
 
     private func open(_ app: String) {
+        showingAI = false
+        secondary = nil
+        if let old = selectedApp, old != app { cached = [old] }
+        cached.removeAll { $0 == app }
         if app != "Hand Control" { handTracking.stop() }
         recentApps.removeAll { $0 == app }
         recentApps.insert(app, at: 0)
@@ -842,6 +979,7 @@ struct DesktopView: View {
         }.buttonStyle(.plain)
     }
     private func icon(for app: String) -> String {
+        if let symbol = mapped(symbols)[app], !symbol.isEmpty { return symbol }
         if app == "AI Agent" { return "sparkles" }
         if app == "Clipboard" { return "doc.on.clipboard.fill" }
         if app == "Voice Control" { return "waveform" }
@@ -972,6 +1110,9 @@ struct AppWindow: View {
     let onVoiceCommand: (String) -> Void
     let onWindowDragChanged: (CGSize) -> Void
     let onWindowDragEnded: () -> Void
+    let partners: [String]
+    let paired: Bool
+    let pair: (String?) -> Void
 
     private var appSymbol: String {
         switch name {
@@ -994,7 +1135,7 @@ struct AppWindow: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if name != "AI Agent" {
+            if name != "AI Agent" || paired || !isMaximized {
                 HStack(spacing: 12) {
                     Button(action: onClose) {
                         HStack(spacing: 5) {
@@ -1008,6 +1149,10 @@ struct AppWindow: View {
                         .lineLimit(1)
                     Spacer(minLength: 8)
                     Menu {
+                        Menu("Split with") {
+                            ForEach(partners, id: \.self) { partner in Button(partner) { pair(partner) } }
+                        }
+                        if paired { Button("Keep only this app") { pair(nil) } }
                         Button("Minimise to Home", systemImage: "house") { onMinimize() }
                         Button("Close App", systemImage: "xmark", role: .destructive) { onClose() }
                     } label: {
@@ -1021,6 +1166,9 @@ struct AppWindow: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
                 .background(.ultraThinMaterial)
+                .simultaneousGesture(DragGesture().onChanged { drag in
+                    if !isMaximized { onWindowDragChanged(drag.translation) }
+                }.onEnded { _ in if !isMaximized { onWindowDragEnded() } })
                 Divider().overlay(.primary.opacity(0.06))
             }
             Group {
@@ -2163,43 +2311,111 @@ struct FilesPanel: View {
     }
 }
 
+private struct BrowserTab: Identifiable {
+    let id = UUID()
+    var url = "https://www.google.com"
+    var request = UUID()
+    var ephemeral = false
+}
+
 struct BrowserPanel: View {
     @AppStorage("thompsonsBrowserRequest") private var browserRequest = ""
+    @AppStorage("browserMarks") private var marks = ""
+    @AppStorage("browserVisits") private var history = ""
+    @State private var tabs = [BrowserTab()]
+    @State private var index = 0
     @State private var address = "https://www.google.com"
-    @State private var loadedAddress = "https://www.google.com"
-    @State private var reloadID = UUID()
-
-    var body: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 8) {
-                TextField("Enter website address", text: $address)
-                    .textInputAutocapitalization(.never).keyboardType(.URL).autocorrectionDisabled()
-                    .textFieldStyle(.roundedBorder).submitLabel(.go).onSubmit(loadAddress)
-                Button(action: loadAddress) { Text("Go").fontWeight(.semibold).foregroundStyle(.black) }
-                    .buttonStyle(.borderedProminent)
-            }.padding(.horizontal)
-            WebView(address: loadedAddress, reloadID: reloadID)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(uiColor: .systemBackground))
-        }
-        .padding(.top, 10)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(Color(uiColor: .systemBackground))
-        .onChange(of: browserRequest) { _, request in
-            guard !request.isEmpty else { return }
-            address = request
-            loadedAddress = request
-            reloadID = UUID()
+    @State private var manager = false
+    private func select(_ i: Int) {
+        index = i
+        address = tabs[i].url
+        manager = false
+    }
+    private func navigate(_ raw: String) {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: text.contains("://") ? text : "https://" + text),
+              ["https","http"].contains(url.scheme?.lowercased() ?? ""), url.host != nil else { return }
+        address = url.absoluteString
+        tabs[index].url = address
+        tabs[index].request = UUID()
+        manager = false
+    }
+    private func record(_ id: UUID, url: String) {
+        guard let i = tabs.firstIndex(where: { $0.id == id }), url.hasPrefix("https://") || url.hasPrefix("http://") else { return }
+        tabs[i].url = url
+        if i == index { address = url }
+        if !tabs[i].ephemeral && url.count <= 2048 {
+            history = ([url] + history.components(separatedBy: "\n").filter { !$0.isEmpty && $0 != url }).prefix(80).joined(separator: "\n")
         }
     }
-
-    private func loadAddress() {
-        var value = address.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !value.contains("://") { value = "https://" + value }
-        guard let url = URL(string: value), let scheme = url.scheme, ["http", "https"].contains(scheme), url.host != nil else { return }
-        loadedAddress = value
-        address = value
-        reloadID = UUID()
+    var body: some View {
+        VStack(spacing: 6) {
+            HStack {
+                Button { manager = true } label: {
+                    Image(systemName: tabs[index].ephemeral ? "eye.slash" : "square.on.square")
+                }.accessibilityLabel("Tabs, bookmarks and history")
+                TextField("Address", text: $address).textInputAutocapitalization(.never).keyboardType(.URL)
+                    .autocorrectionDisabled().textFieldStyle(.roundedBorder).submitLabel(.go).onSubmit { navigate(address) }
+                Button("Go") { navigate(address) }
+            }.padding(.horizontal, 10).padding(.top, 6)
+            if tabs[index].ephemeral { Text("Private tab · No saved history").font(.caption) }
+            ZStack {
+                ForEach(tabs) { tab in
+                    WebView(address: tab.url, reloadID: tab.request, ephemeral: tab.ephemeral, didVisit: { record(tab.id, url: $0) })
+                        .opacity(tab.id == tabs[index].id ? 1 : 0)
+                        .allowsHitTesting(tab.id == tabs[index].id)
+                        .accessibilityHidden(tab.id != tabs[index].id)
+                }
+            }
+        }
+        .onChange(of: browserRequest) { _, value in if !value.isEmpty { navigate(value) } }
+        .sheet(isPresented: $manager) {
+            NavigationStack {
+                List {
+                    Section("Tabs") {
+                        ForEach(tabs) { tab in
+                            HStack {
+                                Button { if let i = tabs.firstIndex(where: { $0.id == tab.id }) { select(i) } } label: {
+                                    Label(tab.url, systemImage: tab.ephemeral ? "eye.slash" : "globe").lineLimit(2)
+                                }
+                                Spacer()
+                                Button("Close") {
+                                    let active = tabs[index].id
+                                    tabs.removeAll { $0.id == tab.id }
+                                    if tabs.isEmpty { tabs = [BrowserTab()] }
+                                    index = tabs.firstIndex(where: { $0.id == active }) ?? 0
+                                    address = tabs[index].url
+                                }
+                            }.buttonStyle(.borderless)
+                        }
+                        ForEach([false,true], id: \.self) { privacy in
+                            Button(privacy ? "New private tab" : "New tab") {
+                                tabs.append(BrowserTab(ephemeral: privacy))
+                                select(tabs.count - 1)
+                            }.disabled(tabs.count >= 8)
+                        }
+                    }
+                    Section("Bookmarks") {
+                        Button("Bookmark current page") {
+                            let url = tabs[index].url
+                            marks = ([url] + marks.components(separatedBy: "\n").filter { !$0.isEmpty && $0 != url }).joined(separator: "\n")
+                        }.disabled(tabs[index].ephemeral)
+                        ForEach(marks.split(separator: "\n").map(String.init), id: \.self) { link in
+                            Button(link) { navigate(link) }.swipeActions {
+                                Button("Delete", role: .destructive) { marks = marks.components(separatedBy: "\n").filter { $0 != link }.joined(separator: "\n") }
+                            }
+                        }
+                    }
+                    Section("History") {
+                        Button("Clear history", role: .destructive) { history = "" }
+                        ForEach(history.split(separator: "\n").map(String.init), id: \.self) { link in
+                            Button(link) { navigate(link) }
+                        }
+                    }
+                }.navigationTitle("Browser")
+                .toolbar { Button("Done") { manager = false } }
+            }
+        }
     }
 }
 
@@ -2227,15 +2443,20 @@ struct WebView: UIViewRepresentable {
 
     let address: String
     let reloadID: UUID
+    var ephemeral = false
+    var didVisit: ((String) -> Void)? = nil
     func makeUIView(context: Context) -> AppContentWebView {
         let configuration = WKWebViewConfiguration()
+        if ephemeral { configuration.websiteDataStore = .nonPersistent() }
         configuration.allowsInlineMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = []
         let view = AppContentWebView(frame: .zero, configuration: configuration)
+        view.navigationDelegate = context.coordinator
         view.allowsBackForwardNavigationGestures = true
         return view
     }
     func updateUIView(_ view: AppContentWebView, context: Context) {
+        context.coordinator.visit = didVisit
         view.useFullWidth = expandAppContent
         view.scrollView.contentInsetAdjustmentBehavior = expandAppContent ? .never : .automatic
         guard context.coordinator.lastID != reloadID else { return }
@@ -2243,7 +2464,13 @@ struct WebView: UIViewRepresentable {
         if let url = URL(string: address) { view.load(URLRequest(url: url)) }
     }
     func makeCoordinator() -> Coordinator { Coordinator() }
-    final class Coordinator { var lastID: UUID? }
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        var lastID: UUID?
+        var visit: ((String) -> Void)?
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            if let url = webView.url { visit?(url.absoluteString) }
+        }
+    }
 }
 
 struct YouTubePanel: View {
@@ -2480,6 +2707,7 @@ struct SettingsPanel: View {
                 Text(metrics).font(.footnote.monospacedDigit())
                     .background { DisplayMetrics(report: $metrics) }
             }
+            DeviceTools()
             Section("Desktop") {
                 Toggle("Show desktop clock", isOn: $showClock)
                 Toggle("Reduce animations", isOn: $reduceMotion)
@@ -2695,5 +2923,162 @@ struct AboutPanel: View {
             Text("This is a native iOS app. It does not run Debian or Linux, and the terminal is a safe command simulator.")
                 .font(.caption).multilineTextAlignment(.center).foregroundStyle(.secondary)
         }.padding(30).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+private enum DeviceCheck {
+    static func verify() async throws -> Bool {
+        guard Bundle.main.object(forInfoDictionaryKey: "NSFaceIDUsageDescription") != nil else { return false }
+        return try await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Access Thompsons OS")
+    }
+}
+
+private struct ProtectedDesktop: View {
+    @AppStorage("osLock") var enabled = false
+    @Environment(\.scenePhase) var phase
+    @State private var unlocked = false
+    @State private var message = ""
+    var body: some View {
+        Group {
+            if !enabled || unlocked {
+                ScaledDesktop()
+            } else {
+                ZStack {
+                    LinearGradient(colors: [.indigo, .black], startPoint: .topLeading, endPoint: .bottomTrailing).ignoresSafeArea()
+                    VStack(spacing: 22) {
+                        Image(systemName: "lock.fill")
+                        TimelineView(.periodic(from: .now, by: 1)) { tick in
+                            Text(tick.date, style: .time).font(.system(size: 54, weight: .bold))
+                        }
+                        Text("Thompsons OS")
+                        Text("Unlock to view notifications").font(.footnote)
+                        Button("Unlock") {
+                            Task {
+                                do { unlocked = try await DeviceCheck.verify() }
+                                catch { message = error.localizedDescription }
+                            }
+                        }.buttonStyle(.borderedProminent)
+                        Text(message).font(.caption)
+                    }.padding()
+                }
+            }
+        }
+        .onChange(of: enabled) { _, active in unlocked = active }
+        .onChange(of: phase) { _, value in
+            if value == .background { unlocked = false }
+        }
+    }
+}
+
+private struct PreferencesFile: FileDocument {
+    static var readableContentTypes: [UTType] { [.json] }
+    var data: Data
+    init(data: Data) { self.data = data }
+    init(configuration: ReadConfiguration) throws { data = configuration.file.regularFileContents ?? Data() }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
+}
+
+private struct DeviceTools: View {
+    @AppStorage("osLock") var locked = false
+    @AppStorage("autoDesktop") var desktop = false
+    @AppStorage("quickAI") var quickAI = true
+    @State private var status = ""
+    @State private var monitor = false
+    @State private var exporting = false
+    @State private var importing = false
+    @State private var pending: [String: Any] = [:]
+    @State private var confirm = false
+    @State private var document = PreferencesFile(data: Data())
+    private let flags = ["quickAI","autoDesktop","homeWidget","thompsonsFullScreen","expandAppContent","extendSide","extendBottom","thompsonsShowClock","thompsonsReduceMotion","thompsonsHaptics","widgetLarge","widgetBelow"]
+    private let strings = ["thompsonsTheme","thompsonsWallpaper","thompsonsAppOrder","homeDockOrder","folderMap","iconMap","widgetKind"]
+    private let numbers = ["homeColumns","interfacePercent","workspacePercent","homeIconScale"]
+    private var keys: [String] { flags + strings + numbers }
+    private func read(_ url: URL) throws {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let data = try FileHandle(forReadingFrom: url).read(upToCount: 131073) ?? Data()
+        guard data.count <= 131072,
+              let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              object["ThompsonsLayout"] as? Int == 1,
+              let values = object["settings"] as? [String: Any] else { throw CocoaError(.fileReadCorruptFile) }
+        for (key,value) in values {
+            if flags.contains(key), value is Bool { continue }
+            if strings.contains(key), let text = value as? String, text.count < 12000 {
+                if key == "thompsonsAppOrder" {
+                    let list = text.split(separator: "|")
+                    guard Set(list).count == list.count else { throw CocoaError(.fileReadCorruptFile) }
+                }
+                if ["folderMap","iconMap"].contains(key), !text.isEmpty {
+                    let map = try JSONDecoder().decode([String:String].self, from: Data(text.utf8))
+                    guard map.values.allSatisfy({ $0.count <= 64 }) else { throw CocoaError(.fileReadCorruptFile) }
+                }
+                continue
+            }
+            if key == "homeIconScale", let n = value as? Double, (0.75...1.35).contains(n) { continue }
+            if let n = value as? Int {
+                if key == "homeColumns" && [0,3,4,5,6].contains(n) { continue }
+                if key == "workspacePercent" && [90,100,115,130].contains(n) { continue }
+                if key == "interfacePercent" && (80...125).contains(n) { continue }
+            }
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        pending = values
+        confirm = true
+    }
+    var body: some View {
+        Section("System") {
+            Toggle("Desktop on wide screens", isOn: $desktop)
+            Toggle("Floating AI shortcut", isOn: $quickAI)
+            Button(locked ? "Disable app lock" : "Enable app lock") {
+                Task {
+                    do {
+                        if try await DeviceCheck.verify() { locked.toggle(); status = locked ? "Locks when backgrounded. Open sessions will close." : "App lock off" }
+                        else { status = "Authentication unavailable in this host." }
+                    } catch { status = error.localizedDescription }
+                }
+            }
+            Text("App lock closes open sessions when you leave. Save work first.").font(.caption)
+            Button("System monitor") { monitor = true }.sheet(isPresented: $monitor) { NavigationStack { SystemReadout() } }
+            Button("Export layout and settings") {
+                let values = UserDefaults.standard.dictionaryRepresentation().filter { keys.contains($0.key) }
+                do {
+                    document = PreferencesFile(data: try JSONSerialization.data(withJSONObject: ["ThompsonsLayout": 1, "settings": values] as [String:Any]))
+                    exporting = true
+                } catch { status = error.localizedDescription }
+            }
+            .fileExporter(isPresented: $exporting, document: document, contentType: .json, defaultFilename: "Thompsons-Layout") {
+                do { _ = try $0.get(); status = "Backup saved" } catch { status = error.localizedDescription }
+            }
+            Button("Restore layout and settings") { importing = true }
+                .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) {
+                    do { try read($0.get()) } catch { status = error.localizedDescription }
+                }
+                .confirmationDialog("Replace display preferences and Home Screen layout?", isPresented: $confirm) {
+                    Button("Restore", role: .destructive) {
+                        for key in keys { UserDefaults.standard.set(pending[key], forKey: key) }
+                        status = "Layout restored"
+                    }
+                }
+            if !status.isEmpty { Text(status).font(.caption) }
+        }
+    }
+}
+
+private struct SystemReadout: View {
+    @State private var previous = false
+    func bytes(_ n: Int64) -> String { ByteCountFormatter.string(fromByteCount: n, countStyle: .file) }
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 5)) { _ in
+            let level = UIDevice.current.batteryLevel
+            let disk = try? FileManager.default.attributesOfFileSystem(forPath: NSHomeDirectory())
+            List {
+                LabeledContent("Battery", value: level < 0 ? "Unavailable" : "\(Int((level * 100).rounded()))%")
+                LabeledContent("Physical memory", value: bytes(Int64(ProcessInfo.processInfo.physicalMemory)))
+                if let free = disk?[.systemFreeSize] as? NSNumber { LabeledContent("Free storage", value: bytes(free.int64Value)) }
+                if let total = disk?[.systemSize] as? NSNumber { LabeledContent("Total storage", value: bytes(total.int64Value)) }
+            }
+        }.navigationTitle("System monitor")
+        .onAppear { previous = UIDevice.current.isBatteryMonitoringEnabled; UIDevice.current.isBatteryMonitoringEnabled = true }
+        .onDisappear { UIDevice.current.isBatteryMonitoringEnabled = previous }
     }
 }
