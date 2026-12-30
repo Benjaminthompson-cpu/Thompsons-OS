@@ -906,6 +906,8 @@ struct AIAgentPanel: View {
     @AppStorage("thompsonsAgentVoiceRequest") private var voiceRequest = ""
     @State private var accessToken = ""
     @State private var prompt = ""
+    @FocusState private var focusedConnectionField: ConnectionField?
+    private enum ConnectionField { case endpoint, token, prompt }
     @State private var isSending = false
     @State private var connectionMessage = "Backend not connected"
     @State private var messages: [(String, Bool)] = [
@@ -965,9 +967,10 @@ struct AIAgentPanel: View {
             }.padding(16)
             VStack(alignment: .leading, spacing: 8) {
                 Text("PRIVATE BACKEND").font(.caption.weight(.bold)).tracking(1).foregroundStyle(.secondary)
-                TextField("https://your-worker.workers.dev", text: $endpoint).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).padding(10).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
-                SecureField("Private app access token", text: $accessToken).textInputAutocapitalization(.never).autocorrectionDisabled().padding(10).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
+                TextField("https://your-worker.workers.dev", text: $endpoint).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).focused($focusedConnectionField, equals: .endpoint).submitLabel(.next).onSubmit { focusedConnectionField = .token }.padding(10).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
+                SecureField("Private app access token", text: $accessToken).textInputAutocapitalization(.never).autocorrectionDisabled().focused($focusedConnectionField, equals: .token).submitLabel(.done).onSubmit { focusedConnectionField = nil }.padding(10).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
                 Button {
+                    focusedConnectionField = nil
                     let cleanEndpoint = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
                     let cleanToken = accessToken.trimmingCharacters(in: .whitespacesAndNewlines)
                     endpoint = cleanEndpoint
@@ -1011,11 +1014,18 @@ struct AIAgentPanel: View {
             }
             Divider()
             HStack(spacing: 9) {
-                TextField("Ask anything or give an OS command…", text: $prompt, axis: .vertical).lineLimit(1...3).textFieldStyle(.plain).padding(11).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 13)).onSubmit { send(prompt) }
+                TextField("Ask anything or give an OS command…", text: $prompt, axis: .vertical).lineLimit(1...3).focused($focusedConnectionField, equals: .prompt).submitLabel(.send).textFieldStyle(.plain).padding(11).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 13)).onSubmit { send(prompt) }
                 Button { send(prompt) } label: { Image(systemName: "arrow.up.circle.fill").font(.system(size: 30)).foregroundStyle(.tint) }.disabled(prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSending)
             }.padding(12)
             Text("AI and web search use your OpenAI API billing. Streaming help prioritises official services; availability and regional rights can change.").font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 16).padding(.bottom, 10)
         }
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { focusedConnectionField = nil }
+            }
+        }
+        .onTapGesture { focusedConnectionField = nil }
         .onAppear { accessToken = AIAgentTokenStore.shared.read() }
         .onChange(of: voiceRequest) { _, value in
             guard !value.isEmpty else { return }
