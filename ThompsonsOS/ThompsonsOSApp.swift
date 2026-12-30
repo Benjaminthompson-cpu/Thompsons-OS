@@ -980,7 +980,7 @@ struct AIAgentPanel: View {
                     ForEach(messages.indices, id: \.self) { index in
                         HStack {
                             if messages[index].1 { Spacer(minLength: 36) }
-                            Text(messages[index].0).font(.subheadline).padding(12).foregroundStyle(messages[index].1 ? Color.white : Color.primary).background(messages[index].1 ? Color.accentColor : Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 15))
+                            Text(messages[index].0).font(.subheadline).textSelection(.enabled).padding(12).foregroundStyle(messages[index].1 ? Color.white : Color.primary).background(messages[index].1 ? Color.accentColor : Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 15))
                             if !messages[index].1 { Spacer(minLength: 28) }
                         }
                     }
