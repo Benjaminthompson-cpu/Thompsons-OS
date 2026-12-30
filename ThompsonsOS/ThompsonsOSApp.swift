@@ -985,7 +985,7 @@ final class HandTrackingManager: NSObject, ObservableObject {
 
     @MainActor func stop() {
         sessionQueue.async { [weak self] in self?.captureSession.stopRunning() }
-        visionQueue.async { [weak frameProcessor] in frameProcessor?.reset() }
+        visionQueue.async { [weak self] in self?.frameProcessor.reset() }
         isRunning = false
         isPinching = false
         status = "Hand tracking is off"
