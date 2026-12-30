@@ -1,36 +1,129 @@
-name: Build Thompsons OS for iPhone
+name: Build Thompsons OS for iPhone — Linux Apps
 
 on:
   workflow_dispatch:
   push:
-    branches: [ main, development/workspace-upgrades ]
+    branches: [ experimental/linux-apps ]
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: xcode-27
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: Verify Xcode and iOS SDK
+      - name: Verify free runner and install build tools if needed
+        shell: bash
         run: |
+          set -euo pipefail
           xcodebuild -version
           xcodebuild -showsdks
-      - name: Build unsigned iOS app
+          export HOMEBREW_NO_AUTO_UPDATE=1
+          if command -v brew >/dev/null; then
+            for pair in meson:meson ninja:ninja cmake:cmake pkg-config:pkgconf; do
+              tool=${pair%%:*}
+              package=${pair#*:}
+              command -v "$tool" >/dev/null || brew install "$package"
+            done
+            if ! command -v ld.lld >/dev/null; then
+              brew list lld >/dev/null 2>&1 || brew install lld
+              echo "$(brew --prefix lld)/bin" >> "$GITHUB_PATH"
+            fi
+            if ! command -v rustup >/dev/null; then
+              brew list rustup >/dev/null 2>&1 || brew install rustup
+              echo "$(brew --prefix rustup)/bin" >> "$GITHUB_PATH"
+            fi
+          fi
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          echo "DEVELOPER_DIR=$(xcode-select -p)" >> "$GITHUB_ENV"
+      - name: Check interpreter dependencies and Rust target
+        shell: bash
         run: |
-          xcodebuild -project ThompsonsOS.xcodeproj -scheme ThompsonsOS -sdk iphoneos -configuration Release -derivedDataPath build CODE_SIGNING_ALLOWED=NO
-          APP="build/Build/Products/Release-iphoneos/ThompsonsOS.app"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")" = com.thompsons.os
-          test "$(/usr/libexec/PlistBuddy -c 'Print :DTSDKName' "$APP/Info.plist")" = iphoneos27.1
-          mkdir -p "$APP/Wallpapers" Payload
-          curl -fL --retry 3 "https://images.unsplash.com/photo-1470770841072-f978cf4d019e?auto=format&fit=crop&w=2400&q=90" -o "$APP/Wallpapers/aurora-peaks.jpg"
-          curl -fL --retry 3 "https://images.unsplash.com/photo-1462331940025-496dfbfc7564?auto=format&fit=crop&w=2400&q=90" -o "$APP/Wallpapers/deep-space.jpg"
-          curl -fL --retry 3 "https://images.unsplash.com/photo-1490750967868-88aa4486c946?auto=format&fit=crop&w=2400&q=90" -o "$APP/Wallpapers/sakura-garden.jpg"
-          curl -fL --retry 3 "https://images.unsplash.com/photo-1448375240586-882707db888b?auto=format&fit=crop&w=2400&q=90" -o "$APP/Wallpapers/emerald-coast.jpg"
-          curl -fL --retry 3 "https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=2400&q=90" -o "$APP/Wallpapers/golden-dunes.jpg"
-          curl -fL --retry 3 "https://images.unsplash.com/photo-1501785888041-af3ef285b470?auto=format&fit=crop&w=2400&q=90" -o "$APP/Wallpapers/glacier-blue.jpg"
-          cp -R "$APP" Payload/
-          zip -r ThompsonsOS-unsigned.ipa Payload
+          set -euo pipefail
+          for tool in git meson ninja cmake python3 pkg-config ld.lld rustup; do
+            command -v "$tool"
+          done
+          rustup toolchain install stable --profile minimal
+          rustup target add --toolchain stable aarch64-apple-ios
+          command -v cargo
+          echo "RUSTUP_TOOLCHAIN=stable" >> "$GITHUB_ENV"
+      - name: Fetch exact LinuxRunner release source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch v1.1.3 https://github.com/mxhm11cr/LinuxRunner.git "$RUNNER_TEMP/linuxrunner"
+          test "$(git -C "$RUNNER_TEMP/linuxrunner" rev-parse HEAD)" = daf214f8cc3c97ac2277626e04820e72d0f4ef3b
+          git -C "$RUNNER_TEMP/linuxrunner" submodule update --init --recursive --checkout -- deps/libapps deps/libarchive deps/glslang deps/spirv-cross
+          python3 LinuxApps/integrate.py "$GITHUB_WORKSPACE" "$RUNNER_TEMP/linuxrunner"
+          bash -n "$RUNNER_TEMP/linuxrunner/scripts/build-ipa.sh"
+      - name: Prepare existing Thompsons wallpapers
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/thompsons-wallpapers"
+          cd "$RUNNER_TEMP/thompsons-wallpapers"
+          curl -fL --retry 3 "https://images.unsplash.com/photo-1470770841072-f978cf4d019e?auto=format&fit=crop&w=2400&q=90" -o aurora-peaks.jpg
+          curl -fL --retry 3 "https://images.unsplash.com/photo-1462331940025-496dfbfc7564?auto=format&fit=crop&w=2400&q=90" -o deep-space.jpg
+          curl -fL --retry 3 "https://images.unsplash.com/photo-1490750967868-88aa4486c946?auto=format&fit=crop&w=2400&q=90" -o sakura-garden.jpg
+          curl -fL --retry 3 "https://images.unsplash.com/photo-1448375240586-882707db888b?auto=format&fit=crop&w=2400&q=90" -o emerald-coast.jpg
+          curl -fL --retry 3 "https://images.unsplash.com/photo-1501785888041-af3ef285b470?auto=format&fit=crop&w=2400&q=90" -o golden-dunes.jpg
+          curl -fL --retry 3 "https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=2400&q=90" -o glacier-blue.jpg
+      - name: Build real interpreter/software Linux Apps IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/linuxrunner"
+          export LINUXRUNNER_JIT=NO LINUXRUNNER_VIRGL=NO
+          export BUNDLE_ID=com.thompsons.os ARTIFACT_NAME=ThompsonsOS-unsigned
+          export RELEASE_DIR="$GITHUB_WORKSPACE/linux-release"
+          export THOMPSONS_WALLPAPERS="$RUNNER_TEMP/thompsons-wallpapers"
+          scripts/build-ipa.sh --unsigned
+          test -f "$RELEASE_DIR/ThompsonsOS-unsigned.ipa"
+          unzip -tq "$RELEASE_DIR/ThompsonsOS-unsigned.ipa"
+          python3 - "$RELEASE_DIR/ThompsonsOS-unsigned.ipa" <<'PY'
+          import plistlib, sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              p=plistlib.loads(z.read("Payload/LinuxRunner.app/Info.plist"))
+              assert p["CFBundleIdentifier"] == "com.thompsons.os", p
+              assert p["CFBundleDisplayName"] == "Thompsons OS", p
+              assert "LinuxRunnerRootfsSHA256" in p
+              assert not any("qemu-aarch64-softmmu.framework" in n for n in z.namelist())
+          print("Verified app identity, LinuxRunner rootfs metadata and absence of QEMU system VM.")
+          PY
+      - name: Prepare corresponding source and licences
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p linux-source
+          git archive HEAD | gzip > linux-source/ThompsonsOS-source.tar.gz
+          git -C "$RUNNER_TEMP/linuxrunner" add -N app/LinuxRunner/ThompsonsDesktop.swift
+          git -C "$RUNNER_TEMP/linuxrunner" diff --binary > linux-source/LinuxRunner-integration.patch
+          git -C "$RUNNER_TEMP/linuxrunner" submodule status --recursive > linux-source/pinned-submodules.txt
+          cp "$RUNNER_TEMP/linuxrunner/LICENSE.md" "$RUNNER_TEMP/linuxrunner/LICENSE.IOS" "$RUNNER_TEMP/linuxrunner/THIRD_PARTY_NOTICES.md" linux-source/
+          cp LinuxApps/README.md linux-source/BUILD-AND-SOURCE.md
+          cp linux-release/source-revision.txt linux-source/
+          cp linux-release/source-files.sha256 linux-source/
+          curl -fL --retry 3 "https://github.com/mxhm11cr/LinuxRunner/releases/download/v1.1.3/LinuxRunner-1.1.3-source.tar.gz" -o linux-source/LinuxRunner-1.1.3-source.tar.gz
+          printf '%s  %s\n' c800493db68e692dced4a07b7be2df91ef58245ce7f08bd0f421d1c2e89b0798 linux-source/LinuxRunner-1.1.3-source.tar.gz | shasum -a 256 -c -
       - uses: actions/upload-artifact@v4
         with:
           name: ThompsonsOS-unsigned-ipa
-          path: ThompsonsOS-unsigned.ipa
+          path: linux-release/ThompsonsOS-unsigned.ipa
           if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ThompsonsOS-LinuxApps-corresponding-source
+          path: linux-source/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: LinuxApps-build-log
+          path: linux-release/archive.log
+          if-no-files-found: ignore
+          retention-days: 7

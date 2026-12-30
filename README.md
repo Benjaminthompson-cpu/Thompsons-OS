@@ -1,19 +1,28 @@
-# Thompsons OS for iPhone
+# Thompsons OS for iPhone — Linux Apps experiment
 
-A native SwiftUI concept app inspired by the desktop look and feel of GleamOS.
+The existing native SwiftUI desktop inspired by GleamOS, combined with the
+LinuxRunner ARM64 userspace interpreter. The Linux Apps icon opens the real
+LinuxRunner app manager and runtime inside the app, not a web demo. No full
+Linux kernel or system virtual machine is booted in this branch.
 
-## What it is
-
-Thompsons OS is an iPhone-native recreation, not a port of Debian/GleamOS. It does not boot Linux, run desktop binaries, or provide a real command-line shell. Files, Browser, Gallery, Settings and Terminal are currently visual starter screens.
+See [Linux Apps setup, limitations, source and build instructions](LinuxApps/README.md).
 
 ## Build
 
-Open `ThompsonsOS.xcodeproj` in Xcode on a Mac, select an iPhone simulator or connected iPhone, then build.
+Use the GitHub Actions workflow `.github/workflows/ios-build.yml` on this branch.
+It checks out the pinned upstream LinuxRunner release, integrates the desktop and
+builds the unsigned interpreter/software IPA. A physical iPhone test is required
+after signing with a compatible tool. The standalone ThompsonsOS.xcodeproj does
+not contain the Linux runtime and does not display the Linux Apps icon.
 
-## GitHub Actions
-
-The workflow in `.github/workflows/ios-build.yml` builds an unsigned app and packages it as an IPA artifact. An unsigned IPA is not installable on an iPhone by itself. Installing on a physical iPhone requires Apple code signing and a valid provisioning profile for that device.
+The previous experimental Phase 6 QEMU VM branch remains unchanged.
 
 ## Bundle identifier
 
 `com.thompsons.os`
+
+## Licence
+
+This experimental combined branch is GPL-3.0-covered. See [LICENSE](LICENSE) and
+the retained upstream licences and notices described in LinuxApps/README.md.
+Other branches and third-party components retain their own licensing.
