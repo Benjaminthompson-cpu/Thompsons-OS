@@ -146,7 +146,8 @@ s = build.read_text()
 a = '    test -d "$app" || { echo "Missing archived app: $app" >&2; exit 1; }'
 s = once(s, a, a + '\n    test -d "$THOMPSONS_WINDOWS_PAYLOAD"\n    python3 "$THOMPSONS_UNIFIED_PROJECT/UnifiedApps/install-payload.py" "$THOMPSONS_WINDOWS_PAYLOAD" "$app"\n')
 a = "    plistlib.dump({} if sys.argv[3] == 'YES' else {'com.apple.security.application-groups': ['group.' + sys.argv[2]]}, out)"
-s = once(s, a, """    ent = {} if sys.argv[3] == 'YES' else {'com.apple.security.application-groups': ['group.' + sys.argv[2]]}
+assert s.count(a) == 2, "Expected both ad-hoc signature and entitlement sidecar anchors"
+s = s.replace(a, """    ent = {} if sys.argv[3] == 'YES' else {'com.apple.security.application-groups': ['group.' + sys.argv[2]]}
     # Same requested debug/JIT entitlements as the upstream Windows app.
     # The user's existing signer and provisioning still determine availability.
     ent.update({'com.apple.security.cs.allow-jit': True, 'get-task-allow': True,
