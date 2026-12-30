@@ -46,7 +46,7 @@ struct DesktopView: View {
     @State private var isWindowMaximized = true
     @StateObject private var handTracking = HandTrackingManager()
     @AppStorage("thompsonsAppOrder") private var savedAppOrder = ""
-    private let apps = ["Files", "Browser", "YouTube", "Flixed", "Gallery", "Store", "Widgets", "Personalisation", "Voice Control", "Hand Control", "Settings", "Terminal", "About"]
+    private let apps = ["Files", "Browser", "YouTube", "Flixed", "Gallery", "AI Agent", "Store", "Widgets", "Personalisation", "Voice Control", "Hand Control", "Settings", "Terminal", "About"]
     private let wallpapers = ["Aurora Peaks", "Deep Space", "Sakura Garden", "Emerald Coast", "Golden Dunes", "Glacier Blue", "Midnight City", "Autumn Forest", "Crimson Nebula", "Moonlit Lake"]
     private var orderedApps: [String] {
         let saved = savedAppOrder.split(separator: "|").map(String.init).filter { apps.contains($0) }
@@ -570,6 +570,7 @@ struct DesktopView: View {
         }.buttonStyle(.plain)
     }
     private func icon(for app: String) -> String {
+        if app == "AI Agent" { return "sparkles" }
         if app == "Voice Control" { return "waveform" }
         if app == "Hand Control" { return "hand.point.up.left.fill" }
         if app == "YouTube" { return "play.rectangle.fill" }
@@ -708,6 +709,7 @@ struct AppWindow: View {
         case "Store": return "bag.fill"
         case "Widgets": return "square.grid.2x2.fill"
         case "Personalisation": return "paintpalette.fill"
+        case "AI Agent": return "sparkles"
         case "Voice Control": return "waveform"
         case "Hand Control": return "hand.point.up.left.fill"
         case "Terminal": return "terminal.fill"
@@ -765,6 +767,7 @@ struct AppWindow: View {
                 case "Store": StorePanel()
                 case "Widgets": WidgetsPanel()
                 case "Personalisation": PersonalisationPanel()
+                case "AI Agent": AIAgentPanel(onCommand: onVoiceCommand)
                 case "Voice Control": VoiceControlPanel(onCommand: onVoiceCommand)
                 case "Hand Control": HandControlPanel(tracker: handTracking)
                 case "Terminal": TerminalPanel()
@@ -860,10 +863,98 @@ final class VoiceCommandRecognizer: ObservableObject {
     deinit { audioEngine.stop(); task?.cancel() }
 }
 
+struct AIAgentPanel: View {
+    let onCommand: (String) -> Void
+    @State private var prompt = ""
+    @State private var messages: [(String, Bool)] = [
+        ("Hi! I'm Thompsons AI Agent. I run locally using built-in commands, so there's no API key, subscription or usage fee. Try asking me to open an app, show notifications, open quick settings, go home, or lock the vault.", false)
+    ]
+
+    private let suggestions = ["Open Files", "Open YouTube", "Show notifications", "Open quick settings", "Go home", "Lock vault"]
+
+    private func reply(for text: String) -> String {
+        let value = text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        if value.contains("open ") {
+            let app = value.replacingOccurrences(of: "please ", with: "").components(separatedBy: "open ").last ?? ""
+            let known = ["files", "browser", "youtube", "flixed", "gallery", "store", "widgets", "personalisation", "voice control", "hand control", "settings", "terminal", "about", "ai agent"]
+            if known.contains(where: { app.contains($0) }) { return "Okay — I'll open the requested app." }
+        }
+        if value.contains("notification") { return "Opening the Thompsons OS notification centre." }
+        if value.contains("quick setting") || value.contains("quick panel") { return "Opening quick settings." }
+        if value.contains("lock") && (value.contains("vault") || value.contains("screen")) { return "Locking the Thompsons OS vault." }
+        if value.contains("home") || value.contains("desktop") { return "Returning to the desktop." }
+        if value.contains("minimi") { return "Minimising the current app." }
+        if value.contains("maximi") || value.contains("restore window") { return "Changing the current window size." }
+        if value.contains("close") { return "Closing the current app." }
+        if value.contains("hand tracking") || value.contains("hand control") { return "Starting or stopping Hand Control. Say “Start hand tracking” or “Stop hand tracking”." }
+        return "I can currently run built-in Thompsons OS commands, not answer open-ended questions like a cloud AI. Try: open an app, show notifications, quick settings, go home, minimise, maximise, close, lock vault, or start/stop hand tracking. More local skills can be added later."
+    }
+
+    private func send(_ value: String) {
+        let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        messages.append((text, true))
+        messages.append((reply(for: text), false))
+        onCommand(text)
+        prompt = ""
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Image(systemName: "sparkles").font(.system(size: 25, weight: .semibold)).foregroundStyle(.tint)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Thompsons AI Agent").font(.headline)
+                    Text("FREE · ON-DEVICE COMMAND MODE").font(.system(size: 9, weight: .bold, design: .rounded)).tracking(1).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "checkmark.shield.fill").foregroundStyle(.green)
+            }.padding(16)
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(messages.indices, id: \.self) { index in
+                        HStack {
+                            if messages[index].1 { Spacer(minLength: 36) }
+                            Text(messages[index].0).font(.subheadline).padding(12)
+                                .foregroundStyle(messages[index].1 ? Color.white : Color.primary)
+                                .background(messages[index].1 ? Color.accentColor : Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 15))
+                            if !messages[index].1 { Spacer(minLength: 28) }
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("TRY A COMMAND").font(.caption.weight(.bold)).tracking(1).foregroundStyle(.secondary)
+                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                            ForEach(suggestions, id: \.self) { item in
+                                Button(item) { send(item) }.font(.caption.weight(.medium))
+                                    .frame(maxWidth: .infinity).padding(10)
+                                    .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 11))
+                                    .buttonStyle(.plain)
+                            }
+                        }
+                    }.padding(.top, 8)
+                }.padding(14)
+            }
+            Divider()
+            HStack(spacing: 9) {
+                TextField("Ask Thompsons OS to do something…", text: $prompt, axis: .vertical)
+                    .lineLimit(1...3).textFieldStyle(.plain)
+                    .padding(11).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 13))
+                    .onSubmit { send(prompt) }
+                Button { send(prompt) } label: {
+                    Image(systemName: "arrow.up.circle.fill").font(.system(size: 30)).foregroundStyle(.tint)
+                }.disabled(prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }.padding(12)
+            Text("No cloud AI is connected. Commands run through Thompsons OS's built-in controls; iOS permissions still apply.")
+                .font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 16).padding(.bottom, 10)
+        }
+    }
+}
+
 struct VoiceControlPanel: View {
     let onCommand: (String) -> Void
     @StateObject private var speech = VoiceCommandRecognizer()
-    private let examples = ["Open Files", "Open YouTube", "Open Hand Control", "Start hand tracking", "Stop hand tracking", "Restore window", "Maximise window", "Go home", "Show notifications", "Lock vault", "Close app"]
+    private let examples = ["Open AI Agent", "Ask AI Agent to open Files", "Open Files", "Open YouTube", "Open Hand Control", "Start hand tracking", "Stop hand tracking", "Restore window", "Maximise window", "Go home", "Show notifications", "Lock vault", "Close app"]
     var body: some View {
         ScrollView {
             VStack(spacing: 18) {
