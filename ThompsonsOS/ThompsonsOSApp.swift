@@ -24,9 +24,6 @@ struct DesktopView: View {
     @AppStorage("thompsonsTheme") private var theme = "Aurora Glass"
     @AppStorage("thompsonsShowClock") private var showClock = true
     @AppStorage("thompsonsReduceMotion") private var reduceMotion = false
-    @AppStorage("thompsonsVaultEnabled") private var vaultEnabled = true
-    @AppStorage("thompsonsVaultStyle") private var vaultStyle = "Titanium Vault"
-    @State private var vaultUnlocked = false
     @State private var showLauncher = false
     @State private var showQuickPanel = false
     @State private var showNotifications = false
@@ -203,13 +200,6 @@ struct DesktopView: View {
         }
         .ignoresSafeArea()
         .tint(themeAccent)
-        .overlay {
-            if vaultEnabled && !vaultUnlocked {
-                VaultLockScreen(style: vaultStyle) { vaultUnlocked = true }
-                    .transition(.opacity)
-                    .zIndex(50)
-            }
-        }
     }
 
 
@@ -461,8 +451,6 @@ struct DesktopView: View {
             handTracking.stop()
         } else if command.contains("open launcher") || command.contains("show apps") {
             showLauncher = true; selectedApp = nil
-        } else if command.contains("lock vault") || command.contains("lock screen") {
-            vaultEnabled = true; vaultUnlocked = false; selectedApp = nil
         } else if command.contains("show notification") || command.contains("open notification") {
             showNotifications = true; showQuickPanel = false
         } else if command.contains("quick settings") || command.contains("quick panel") {
@@ -1038,7 +1026,7 @@ struct AIAgentPanel: View {
 struct VoiceControlPanel: View {
     let onCommand: (String) -> Void
     @StateObject private var speech = VoiceCommandRecognizer()
-    private let examples = ["Open AI Agent", "Ask AI Agent to research technology news", "Ask AI Agent to find legal live TV options", "Ask AI Agent to open Files", "Open Files", "Open YouTube", "Open Hand Control", "Start hand tracking", "Stop hand tracking", "Restore window", "Maximise window", "Go home", "Show notifications", "Lock vault", "Close app"]
+    private let examples = ["Open AI Agent", "Ask AI Agent to research technology news", "Ask AI Agent to find legal live TV options", "Ask AI Agent to open Files", "Open Files", "Open YouTube", "Open Hand Control", "Start hand tracking", "Stop hand tracking", "Restore window", "Maximise window", "Go home", "Show notifications", "Close app"]
     var body: some View {
         ScrollView {
             VStack(spacing: 18) {
@@ -1398,7 +1386,6 @@ struct PersonalisationPanel: View {
     @AppStorage("thompsonsTheme") private var theme = "Aurora Glass"
     @AppStorage("thompsonsShowClock") private var showClock = true
     @AppStorage("thompsonsReduceMotion") private var reduceMotion = false
-    @AppStorage("thompsonsVaultStyle") private var vaultStyle = "Titanium Vault"
     private let wallpapers = ["Aurora Peaks", "Deep Space", "Sakura Garden", "Emerald Coast", "Golden Dunes", "Glacier Blue", "Midnight City", "Autumn Forest", "Crimson Nebula", "Moonlit Lake"]
     private let themes = ["Aurora Glass", "Obsidian", "Ocean Luxe", "Sakura Bloom", "Emerald Isle", "Solar Flare", "Arctic Glow", "Cyber Neon", "Royal Amethyst", "Desert Dusk", "Graphite Pro", "Rose Gold"]
     var body: some View {
@@ -1744,7 +1731,6 @@ struct SettingsPanel: View {
     @AppStorage("thompsonsWallpaper") private var wallpaper = "Aurora Peaks"
     @AppStorage("thompsonsTheme") private var theme = "Aurora Glass"
     @AppStorage("thompsonsVaultEnabled") private var vaultEnabled = true
-    @AppStorage("thompsonsVaultStyle") private var vaultStyle = "Titanium Vault"
 
     private let vaultStyles = ["Titanium Vault", "Cyber Vault", "Classic Vault"]
     private let themes = ["Aurora Glass", "Obsidian", "Ocean Luxe", "Sakura Bloom", "Emerald Isle", "Solar Flare", "Arctic Glow", "Cyber Neon", "Royal Amethyst", "Desert Dusk", "Graphite Pro", "Rose Gold"]
@@ -1766,28 +1752,6 @@ struct SettingsPanel: View {
                     ForEach(["Aurora Peaks", "Deep Space", "Sakura Garden", "Emerald Coast", "Golden Dunes", "Glacier Blue", "Midnight City", "Autumn Forest", "Crimson Nebula", "Moonlit Lake"], id: \.self) { Text($0).tag($0) }
                 }
                 Text("You can also change the wallpaper from Quick settings on the desktop.").font(.caption).foregroundStyle(.secondary)
-            }
-            Section("Security") {
-                Toggle("Enable vault lock screen", isOn: $vaultEnabled)
-                Picker("Vault style", selection: $vaultStyle) {
-                    ForEach(vaultStyles, id: \.self) { style in Text(style).tag(style) }
-                }
-                ForEach(vaultStyles, id: \.self) { style in
-                    HStack(spacing: 12) {
-                        VaultArtwork(style: style).frame(width: 82, height: 62).clipShape(RoundedRectangle(cornerRadius: 9))
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(style).font(.subheadline.weight(.semibold))
-                            Text(style == "Titanium Vault" ? "Brushed steel mechanism" : (style == "Cyber Vault" ? "Glowing digital security rings" : "Traditional circular vault door"))
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        if vaultStyle == style { Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint) }
-                    }
-                    .contentShape(Rectangle())
-                    .onTapGesture { vaultStyle = style }
-                }
-                Text("Draw the word Ben to unlock. Handwriting recognition can occasionally misread a drawing; this is a visual app lock, not device-grade security.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
             Section("Storage") {
                 LabeledContent("App documents", value: "On this iPhone")
