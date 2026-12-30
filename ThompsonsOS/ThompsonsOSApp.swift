@@ -254,11 +254,6 @@ struct DesktopView: View {
         Text("Your Thompsons OS activity and quick actions appear here. iOS push notifications are not mirrored into this panel.")
         .font(.caption).foregroundStyle(.secondary)
         HStack {
-        Label("Vault protection", systemImage: "lock.shield")
-        Spacer()
-        Text(vaultEnabled ? "Enabled" : "Disabled").font(.caption.weight(.semibold)).foregroundStyle(vaultEnabled ? .green : .secondary)
-        }
-        HStack {
         Label("Display", systemImage: "sun.max")
         Spacer()
         Text(showClock ? "Clock on" : "Clock off").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
@@ -1402,7 +1397,6 @@ struct PersonalisationPanel: View {
             Section("Desktop behaviour") {
                 Toggle("Show clock", isOn: $showClock)
                 Toggle("Reduce animations", isOn: $reduceMotion)
-                Picker("Vault artwork", selection: $vaultStyle) { Text("Titanium Vault").tag("Titanium Vault"); Text("Cyber Vault").tag("Cyber Vault"); Text("Classic Vault").tag("Classic Vault") }
             }
             Section { Text("These controls customise the native Thompsons OS interface. Animated wallpapers and arbitrary app-icon replacement are not currently supported by iOS in this app.").font(.caption).foregroundStyle(.secondary) }
         }
@@ -1730,9 +1724,7 @@ struct SettingsPanel: View {
     @AppStorage("thompsonsHaptics") private var haptics = true
     @AppStorage("thompsonsWallpaper") private var wallpaper = "Aurora Peaks"
     @AppStorage("thompsonsTheme") private var theme = "Aurora Glass"
-    @AppStorage("thompsonsVaultEnabled") private var vaultEnabled = true
 
-    private let vaultStyles = ["Titanium Vault", "Cyber Vault", "Classic Vault"]
     private let themes = ["Aurora Glass", "Obsidian", "Ocean Luxe", "Sakura Bloom", "Emerald Isle", "Solar Flare", "Arctic Glow", "Cyber Neon", "Royal Amethyst", "Desert Dusk", "Graphite Pro", "Rose Gold"]
 
     var body: some View {
