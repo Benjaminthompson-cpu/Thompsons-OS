@@ -15,8 +15,40 @@ import QuickLook
 struct ThompsonsOSApp: App {
     var body: some Scene {
         WindowGroup {
-            DesktopView()
+            ScaledDesktop()
                 .preferredColorScheme(.dark)
+        }
+    }
+}
+
+private struct WorkspaceSizeKey: EnvironmentKey {
+    static let defaultValue = CGSize.zero
+}
+
+private extension EnvironmentValues {
+    var workspaceSize: CGSize {
+        get { self[WorkspaceSizeKey.self] }
+        set { self[WorkspaceSizeKey.self] = newValue }
+    }
+}
+
+private struct ScaledDesktop: View {
+    @AppStorage("workspacePercent") private var resolution = 100
+    @AppStorage("interfacePercent") private var zoom = 100
+
+    var body: some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            let height = proxy.size.height
+            let ratio = CGFloat(min(130, max(80, resolution))) / CGFloat(min(125, max(80, zoom)))
+            // Preserve the window aspect ratio and a usable minimum layout width.
+            let factor = max(min(1.5, ratio), min(1, 320 / max(width, 1)))
+            let size = CGSize(width: width * factor, height: height * factor)
+            DesktopView()
+                .environment(\.workspaceSize, size)
+                .frame(width: size.width, height: size.height)
+                .scaleEffect(1 / factor, anchor: .topLeading)
+                .frame(width: width, height: height, alignment: .topLeading)
         }
     }
 }
@@ -2277,6 +2309,9 @@ private struct DisplayMetrics: UIViewRepresentable {
 
 struct SettingsPanel: View {
     @AppStorage("thompsonsFullScreen") private var fullScreen = true
+    @AppStorage("workspacePercent") private var resolution = 100
+    @AppStorage("interfacePercent") private var zoom = 100
+    @Environment(\.workspaceSize) private var workspace
     @State private var metrics = "Measuring display…"
     @AppStorage("thompsonsReduceMotion") private var reduceMotion = false
     @AppStorage("thompsonsShowClock") private var showClock = true
@@ -2290,6 +2325,22 @@ struct SettingsPanel: View {
         Form {
             Section("Display") {
                 Toggle("Full screen", isOn: $fullScreen)
+                Button("Reset display settings") {
+                    zoom = 100
+                    resolution = 100
+                    fullScreen = true
+                }
+                Picker("Layout resolution", selection: $resolution) {
+                    Text("Lower (90%)").tag(90)
+                    Text("Default (100%)").tag(100)
+                    Text("More space (115%)").tag(115)
+                    Text("Maximum (130%)").tag(130)
+                }
+                Stepper("Interface size: \(zoom)%", value: $zoom, in: 80...125, step: 5)
+                Text("Usable layout: \(Int(workspace.width.rounded())) × \(Int(workspace.height.rounded())) pt")
+                    .font(.footnote.monospacedDigit())
+                Text("Higher layout resolution fits more on screen. Increase interface size for larger text and controls. These settings apply inside Thompsons OS only.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Text(metrics).font(.footnote.monospacedDigit())
                     .background { DisplayMetrics(report: $metrics) }
             }
