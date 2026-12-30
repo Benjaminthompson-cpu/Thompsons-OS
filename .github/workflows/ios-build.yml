@@ -7,9 +7,13 @@ on:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
+      - name: Verify Xcode and iOS SDK
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks
       - name: Build unsigned iOS app
         run: |
           xcodebuild -project ThompsonsOS.xcodeproj -scheme ThompsonsOS -sdk iphoneos -configuration Release -derivedDataPath build CODE_SIGNING_ALLOWED=NO
