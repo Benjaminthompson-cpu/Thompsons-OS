@@ -15,7 +15,6 @@ struct ThompsonsOSApp: App {
     var body: some Scene {
         WindowGroup {
             DesktopView()
-                .ignoresSafeArea(.all)
                 .preferredColorScheme(.dark)
         }
     }
@@ -126,26 +125,39 @@ struct DesktopView: View {
             ZStack {
             PremiumWallpaper(name: wallpaper, colors: wallpaperColors, imageName: wallpaperImageName).ignoresSafeArea()
             ZStack {
-                VStack(spacing: 0) {
-                    if selectedApp == nil { taskbar(isInnerDisplay: isInnerDisplay) }
-                    desktopWorkspace(isInnerDisplay: isInnerDisplay)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    HStack {
-                        Image(systemName: "circle.hexagongrid.fill")
-                        Text("Thompsons OS").fontWeight(.semibold)
-                        Spacer()
-                        if showClock {
-                            TimelineView(.periodic(from: .now, by: 1)) { context in
-                                VStack(alignment: .trailing, spacing: 2) {
-                                    Text(context.date, style: .time).monospacedDigit()
-                                    Text(context.date.formatted(date: .abbreviated, time: .omitted)).font(.system(size: 9, weight: .medium)).foregroundStyle(.white.opacity(0.72))
-                                }
+                Group {
+                    if selectedApp == nil && geometry.size.width > geometry.size.height {
+                        HStack(spacing: 0) {
+                            taskbar(isInnerDisplay: isInnerDisplay, vertical: true)
+                                .padding(.leading, 8)
+                                .padding(.trailing, 12)
+                            VStack(spacing: 0) {
+                                homeStatusBar
+                                    .padding(.horizontal, 20)
+                                    .padding(.top, 8)
+                                    .padding(.bottom, 10)
+                                desktopWorkspace(isInnerDisplay: isInnerDisplay)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                             }
                         }
-                        Button { showNotifications.toggle(); showQuickPanel = false } label: { Image(systemName: "bell.badge").padding(.leading, 8) }
-                        Button { showQuickPanel.toggle(); showNotifications = false } label: { Image(systemName: "slider.horizontal.3").padding(.leading, 8) }
+                    } else {
+                        VStack(spacing: 0) {
+                            if selectedApp == nil {
+                                homeStatusBar
+                                    .padding(.horizontal, 20)
+                                    .padding(.top, 8)
+                                    .padding(.bottom, 10)
+                            }
+                            desktopWorkspace(isInnerDisplay: isInnerDisplay)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            if selectedApp == nil {
+                                taskbar(isInnerDisplay: isInnerDisplay, vertical: false)
+                                    .padding(.horizontal, 24)
+                                    .padding(.top, 8)
+                                    .padding(.bottom, 7)
+                            }
+                        }
                     }
-                    .font(.subheadline).padding(.horizontal, 18).padding(.vertical, 12).background(.ultraThinMaterial)
                 }
                 appWindows(in: geometry)
             }
@@ -200,10 +212,39 @@ struct DesktopView: View {
                 }
             }
         }
-        .ignoresSafeArea()
         .tint(themeAccent)
     }
 
+
+    private var homeStatusBar: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Thompsons").font(.system(size: 23, weight: .bold, design: .rounded))
+                Text(Date.now.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
+                    .font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.72))
+            }
+            Spacer()
+            Button { showLauncher = true; launcherSearch = "" } label: {
+                Image(systemName: "square.grid.2x2")
+                    .font(.system(size: 17, weight: .semibold))
+                    .frame(width: 42, height: 42)
+                    .background(.ultraThinMaterial, in: Circle())
+            }.buttonStyle(.plain).accessibilityLabel("App Library")
+            Button { showNotifications.toggle(); showQuickPanel = false } label: {
+                Image(systemName: "bell.badge")
+                    .font(.system(size: 17, weight: .semibold))
+                    .frame(width: 42, height: 42)
+                    .background(.ultraThinMaterial, in: Circle())
+            }.buttonStyle(.plain).accessibilityLabel("Notifications")
+            Button { showQuickPanel.toggle(); showNotifications = false } label: {
+                Image(systemName: "slider.horizontal.3")
+                    .font(.system(size: 17, weight: .semibold))
+                    .frame(width: 42, height: 42)
+                    .background(.ultraThinMaterial, in: Circle())
+            }.buttonStyle(.plain).accessibilityLabel("Control Centre")
+        }
+        .foregroundStyle(.white)
+    }
 
     @ViewBuilder
     private var quickPanelOverlay: some View {
@@ -324,7 +365,6 @@ struct DesktopView: View {
             .allowsHitTesting(selectedApp == app)
             .accessibilityHidden(selectedApp != app)
             .zIndex(selectedApp == app ? 2 : 0)
-            .ignoresSafeArea()
             .overlay(alignment: .bottom) {
                 if selectedApp == app {
                     Capsule().fill(.white.opacity(0.72)).frame(width: 118, height: 5)
@@ -358,70 +398,141 @@ struct DesktopView: View {
     }
 
     private func desktopWorkspace(isInnerDisplay: Bool) -> some View {
-        VStack {
-            if isInnerDisplay {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: desktopLayout == "Compact" ? 14 : 26), count: desktopLayout == "Compact" ? 4 : (desktopLayout == "Spacious" ? 2 : 3)), spacing: desktopLayout == "Spacious" ? 36 : 22) {
-                    ForEach(orderedApps, id: \.self) { app in desktopIcon(app, large: true) }
+        let columns = Array(repeating: GridItem(.flexible(), spacing: isInnerDisplay ? 24 : 13), count: isInnerDisplay ? 6 : 4)
+        return ScrollView(showsIndicators: false) {
+            VStack(spacing: 22) {
+                if !showLauncher {
+                    Button { open("Widgets") } label: {
+                        HStack(spacing: 14) {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 17).fill(.white.opacity(0.14))
+                                Image(systemName: "cloud.sun.fill").font(.system(size: 28, weight: .medium))
+                                    .symbolRenderingMode(.palette).foregroundStyle(.yellow, .white)
+                            }.frame(width: 58, height: 58)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Your day at a glance").font(.headline.weight(.semibold))
+                                Text("Weather, calendar and useful widgets").font(.caption).foregroundStyle(.white.opacity(0.72))
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.white.opacity(0.65))
+                        }
+                        .padding(14)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 23, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 23, style: .continuous).stroke(.white.opacity(0.14), lineWidth: 1))
+                    }.buttonStyle(.plain)
+                    LazyVGrid(columns: columns, spacing: isInnerDisplay ? 24 : 19) {
+                        ForEach(orderedApps, id: \.self) { app in desktopIcon(app, large: true) }
+                    }
+                    .padding(.top, 4)
+                } else {
+                    VStack(alignment: .leading, spacing: 15) {
+                        HStack {
+                            Text("App Library").font(.system(size: 27, weight: .bold, design: .rounded))
+                            Spacer()
+                            Button { showLauncher = false; launcherSearch = "" } label: {
+                                Image(systemName: "xmark").font(.system(size: 14, weight: .bold))
+                                    .frame(width: 34, height: 34).background(.ultraThinMaterial, in: Circle())
+                            }.buttonStyle(.plain)
+                        }
+                        HStack(spacing: 10) {
+                            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                            TextField("Search your apps", text: $launcherSearch)
+                                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            if !launcherSearch.isEmpty {
+                                Button { launcherSearch = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                            }
+                        }
+                        .padding(13).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 15))
+                        LazyVGrid(columns: columns, spacing: isInnerDisplay ? 24 : 19) {
+                            ForEach(apps.filter { launcherSearch.isEmpty || $0.localizedCaseInsensitiveContains(launcherSearch) }, id: \.self) { app in
+                                desktopIcon(app, large: true)
+                            }
+                        }
+                        if !recentApps.isEmpty {
+                            Divider().overlay(.white.opacity(0.2))
+                            Text("Recently opened").font(.subheadline.weight(.semibold))
+                            HStack(spacing: 12) {
+                                ForEach(recentApps.prefix(5), id: \.self) { app in
+                                    Button { open(app) } label: {
+                                        VStack(spacing: 6) {
+                                            Image(systemName: icon(for: app)).font(.system(size: 19))
+                                            Text(app).font(.caption2).lineLimit(1)
+                                        }.frame(maxWidth: .infinity)
+                                    }.buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
+                    .padding(18)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 27, style: .continuous))
                 }
-                .padding(.horizontal, desktopLayout == "Spacious" ? 48 : 26).padding(.top, 28)
-            } else {
-                HStack(alignment: .top, spacing: 14) {
-                    VStack(spacing: 18) {
-                        ForEach(Array(orderedApps.prefix(4)), id: \.self) { app in desktopIcon(app) }
-                    }
-                    Spacer()
-                    VStack(spacing: 18) {
-                        ForEach(Array(orderedApps.suffix(4)), id: \.self) { app in desktopIcon(app) }
-                    }
-                }.padding(.horizontal, 22).padding(.top, 24)
             }
-            Spacer()
-            if showLauncher {
-                VStack(spacing: 14) {
-                    HStack { Image(systemName: "magnifyingglass").foregroundStyle(.secondary); TextField("Search apps", text: $launcherSearch).textInputAutocapitalization(.never).autocorrectionDisabled(); if !launcherSearch.isEmpty { Button { launcherSearch = "" } label: { Image(systemName: "xmark.circle.fill") } } }
-                        .padding(11).background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
-                    Text(launcherSearch.isEmpty ? "Pinned apps" : "Search results").font(.caption.weight(.semibold)).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: isInnerDisplay ? 4 : 3), spacing: 14) {
-                        ForEach(apps.filter { launcherSearch.isEmpty || $0.localizedCaseInsensitiveContains(launcherSearch) }, id: \.self) { app in launcherButton(app, large: isInnerDisplay) }
-                    }
-                    if !recentApps.isEmpty {
-                        Divider().overlay(.white.opacity(0.15))
-                        Text("Recently opened").font(.caption.weight(.semibold)).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
-                        HStack { ForEach(recentApps.prefix(4), id: \.self) { app in Button { open(app) } label: { Label(app, systemImage: icon(for: app)).font(.caption).lineLimit(1) }.buttonStyle(.plain) } }
-                    }
-                }
-                .padding(isInnerDisplay ? 22 : 16).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 26)).padding(.horizontal, 18)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-            Spacer()
+            .padding(.horizontal, isInnerDisplay ? 34 : 20)
+            .padding(.top, 12)
+            .padding(.bottom, 24)
         }
     }
 
-    private func taskbar(isInnerDisplay: Bool) -> some View {
-        HStack(spacing: isInnerDisplay ? 8 : 3) {
-            Button {
-                if selectedApp != nil { minimizeApp() }
-                else { animate { showLauncher.toggle(); launcherSearch = "" } }
-            } label: {
-                Image(systemName: selectedApp == nil ? "square.grid.2x2.fill" : "house.fill")
-                    .font(.system(size: isInnerDisplay ? 21 : 18, weight: .semibold))
-                    .frame(width: isInnerDisplay ? 58 : 43, height: 44)
-                    .background(.white.opacity(0.13), in: RoundedRectangle(cornerRadius: 13))
-            }
-            .buttonStyle(.plain)
-            if isInnerDisplay {
-                ForEach(orderedApps, id: \.self) { app in taskbarAppButton(app, large: true) }
+    private func taskbar(isInnerDisplay: Bool, vertical: Bool) -> some View {
+        let pinned = isInnerDisplay
+            ? ["Browser", "Files", "AI Agent", "Clipboard", "Widgets", "Settings"]
+            : ["Browser", "Files", "AI Agent", "Settings"]
+        Group {
+            if vertical {
+                VStack(spacing: 17) {
+                    ForEach(pinned, id: \.self) { app in dockIconButton(app, size: 43) }
+                    appLibraryDockButton(size: 43)
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 17)
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().stroke(.white.opacity(0.16), lineWidth: 1))
+                .shadow(color: .black.opacity(0.20), radius: 18, y: 8)
             } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 3) {
-                        ForEach(orderedApps, id: \.self) { app in taskbarAppButton(app, large: false) }
-                    }
+                HStack(spacing: isInnerDisplay ? 18 : 20) {
+                    ForEach(pinned, id: \.self) { app in dockIconButton(app, size: isInnerDisplay ? 48 : 46) }
+                    appLibraryDockButton(size: 46)
+                }
+                .padding(.horizontal, 17)
+                .padding(.vertical, 10)
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().stroke(.white.opacity(0.16), lineWidth: 1))
+                .shadow(color: .black.opacity(0.20), radius: 18, y: 8)
+            }
+        }
+        .frame(maxWidth: vertical ? nil : .infinity, maxHeight: vertical ? .infinity : nil)
+    }
+
+    private func dockIconButton(_ app: String, size: CGFloat) -> some View {
+        Button { open(app) } label: {
+            VStack(spacing: 3) {
+                Image(systemName: icon(for: app))
+                    .font(.system(size: 22, weight: .medium))
+                    .symbolRenderingMode(.hierarchical)
+                    .frame(width: size, height: size)
+                    .background(selectedApp == app ? themeAccent.opacity(0.28) : .white.opacity(0.10),
+                                in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                if selectedApp == app {
+                    Capsule().fill(themeAccent).frame(width: 13, height: 3)
                 }
             }
         }
-        .padding(.horizontal, 8).padding(.vertical, 7)
-        .background(.ultraThinMaterial)
-        .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.12)).frame(height: 0.5) }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Open \(app)")
+    }
+
+    private func appLibraryDockButton(size: CGFloat) -> some View {
+        Button {
+            showLauncher = true
+            launcherSearch = ""
+        } label: {
+            Image(systemName: "square.grid.2x2.fill")
+                .font(.system(size: 21, weight: .semibold))
+                .frame(width: size, height: size)
+                .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("App Library")
     }
 
     private func animate(_ action: () -> Void) {
@@ -536,13 +647,28 @@ struct DesktopView: View {
     }
     private func desktopIcon(_ app: String, large: Bool = false) -> some View {
         Button { open(app) } label: {
-            VStack(spacing: large ? 10 : 6) {
-                Image(systemName: icon(for: app))
-                    .font(.system(size: (large ? 32 : 23) * CGFloat(iconScale)))
-                    .frame(width: large ? 76 : 54, height: large ? 76 : 54)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: large ? 21 : 16))
-                Text(app).font(large ? .subheadline : .caption).shadow(color: .black.opacity(0.7), radius: 3)
-            }.frame(maxWidth: .infinity)
+            VStack(spacing: 7) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: large ? 19 : 15, style: .continuous)
+                        .fill(LinearGradient(colors: [themeAccent.opacity(0.95), themeAccent.opacity(0.48), .white.opacity(0.16)],
+                                             startPoint: .topLeading, endPoint: .bottomTrailing))
+                    RoundedRectangle(cornerRadius: large ? 19 : 15, style: .continuous)
+                        .stroke(.white.opacity(0.30), lineWidth: 1)
+                    Image(systemName: icon(for: app))
+                        .font(.system(size: (large ? 29 : 23) * CGFloat(iconScale), weight: .semibold))
+                        .symbolRenderingMode(.hierarchical)
+                        .foregroundStyle(.white)
+                        .shadow(color: .black.opacity(0.18), radius: 4, y: 2)
+                }
+                .frame(width: large ? 59 : 52, height: large ? 59 : 52)
+                Text(app)
+                    .font(.system(size: 11, weight: .medium))
+                    .lineLimit(1).minimumScaleFactor(0.78)
+                    .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.65), radius: 4, y: 1)
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .draggable(app)
@@ -731,44 +857,34 @@ struct AppWindow: View {
     var body: some View {
         VStack(spacing: 0) {
             if name != "AI Agent" {
-                HStack(spacing: 11) {
-                    Image(systemName: appSymbol)
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(.tint)
-                        .frame(width: 34, height: 34)
-                        .background(.tint.opacity(0.13), in: RoundedRectangle(cornerRadius: 10))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(name).font(.system(.subheadline, weight: .semibold))
-                        Text("THOMPSONS OS").font(.system(size: 9, weight: .bold, design: .rounded))
-                            .tracking(1.2).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button(action: onMinimize) {
-                        Image(systemName: "minus").font(.system(size: 12, weight: .bold)).foregroundStyle(.primary)
-                            .frame(width: 32, height: 34).background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
-                    }.buttonStyle(.plain).accessibilityLabel("Minimise \(name)")
-                    Button(action: onToggleMaximize) {
-                        Image(systemName: isMaximized ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right").font(.system(size: 11, weight: .bold)).foregroundStyle(.primary)
-                            .frame(width: 32, height: 34).background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
-                    }.buttonStyle(.plain).accessibilityLabel(isMaximized ? "Restore \(name)" : "Maximise \(name)")
+                HStack(spacing: 12) {
                     Button(action: onClose) {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(.primary)
-                            .frame(width: 34, height: 34)
-                            .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
+                        HStack(spacing: 5) {
+                            Image(systemName: "chevron.left").font(.system(size: 16, weight: .semibold))
+                            Text("Home").font(.system(size: 16, weight: .regular))
+                        }
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Close \(name)")
+                    .foregroundStyle(.tint)
+                    Text(name).font(.system(size: 17, weight: .semibold))
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                    Menu {
+                        Button("Minimise to Home", systemImage: "house") { onMinimize() }
+                        Button("Close App", systemImage: "xmark", role: .destructive) { onClose() }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                            .font(.system(size: 21, weight: .medium))
+                            .frame(width: 34, height: 34)
+                            .contentShape(Rectangle())
+                    }
+                    .foregroundStyle(.primary)
                 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 9)
+                .padding(.vertical, 10)
                 .background(.ultraThinMaterial)
-                .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { onWindowDragChanged($0.translation) }.onEnded { _ in onWindowDragEnded() })
-    
-                Divider()
+                Divider().overlay(.primary.opacity(0.06))
             }
-
             Group {
                 switch name {
                 case "Files": FilesPanel()
@@ -794,7 +910,6 @@ struct AppWindow: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color(uiColor: .systemBackground))
-        .ignoresSafeArea(.container, edges: [.top, .bottom])
     }
 }
 
