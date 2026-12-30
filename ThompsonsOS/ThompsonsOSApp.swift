@@ -7,6 +7,8 @@ import Vision
 import Speech
 import AVFoundation
 import Security
+import CoreLocation
+import QuickLook
 
 @main
 struct ThompsonsOSApp: App {
@@ -46,7 +48,7 @@ struct DesktopView: View {
     @AppStorage("thompsonsAppOrder") private var savedAppOrder = ""
     @AppStorage("thompsonsBrowserRequest") private var browserRequest = ""
     @AppStorage("thompsonsAgentVoiceRequest") private var agentVoiceRequest = ""
-    private let apps = ["Files", "Browser", "YouTube", "Flixed", "Gallery", "AI Agent", "Store", "Widgets", "Personalisation", "Voice Control", "Hand Control", "Settings", "Terminal", "About"]
+    private let apps = ["Files", "Clipboard", "Browser", "YouTube", "Flixed", "Gallery", "AI Agent", "Store", "Widgets", "Personalisation", "Voice Control", "Hand Control", "Settings", "Terminal", "About"]
     private let wallpapers = ["Aurora Peaks", "Deep Space", "Sakura Garden", "Emerald Coast", "Golden Dunes", "Glacier Blue", "Midnight City", "Autumn Forest", "Crimson Nebula", "Moonlit Lake"]
     private var orderedApps: [String] {
         let saved = savedAppOrder.split(separator: "|").map(String.init).filter { apps.contains($0) }
@@ -427,6 +429,10 @@ struct DesktopView: View {
             open("AI Agent")
         } else if command == "open ai agent" {
             open("AI Agent")
+        } else if command == "open clipboard" || command == "open clipboard manager" {
+            open("Clipboard")
+        } else if command == "open weather" || command == "show weather" {
+            open("Widgets")
         } else if command.hasPrefix("search web for ") || command.hasPrefix("search for ") || command.hasPrefix("look up ") || command.hasPrefix("find online ") || command.hasPrefix("find a stream for ") || command.hasPrefix("where can i watch ") {
             let prefixes = ["search web for ", "search for ", "look up ", "find online ", "find a stream for ", "where can i watch "]
             var query = command
@@ -569,6 +575,7 @@ struct DesktopView: View {
     }
     private func icon(for app: String) -> String {
         if app == "AI Agent" { return "sparkles" }
+        if app == "Clipboard" { return "doc.on.clipboard.fill" }
         if app == "Voice Control" { return "waveform" }
         if app == "Hand Control" { return "hand.point.up.left.fill" }
         if app == "YouTube" { return "play.rectangle.fill" }
@@ -587,7 +594,8 @@ struct DesktopView: View {
         case "Royal Amethyst":
             switch app { case "Files": return "folder.badge.gearshape"; case "Browser": return "globe"; case "Gallery": return "sparkles"; case "Settings": return "gearshape.2"; case "Store": return "bag.fill"; case "Widgets": return "calendar"; case "Personalisation": return "paintpalette.fill"; case "Terminal": return "terminal"; default: return "crown.fill" }
         default:
-            switch app { case "Files": return "folder.fill"; case "Browser": return "globe"; case "Gallery": return "photo.on.rectangle"; case "Settings": return "gearshape.fill"; case "Store": return "bag.fill"; case "Widgets": return "square.grid.2x2.fill"; case "Personalisation": return "paintpalette.fill"; case "Terminal": return "terminal.fill"; default: return "info.circle.fill" }
+            switch app { case "Files": return "folder.fill"
+        case "Clipboard": return "doc.on.clipboard.fill"; case "Browser": return "globe"; case "Gallery": return "photo.on.rectangle"; case "Settings": return "gearshape.fill"; case "Store": return "bag.fill"; case "Widgets": return "square.grid.2x2.fill"; case "Personalisation": return "paintpalette.fill"; case "Terminal": return "terminal.fill"; default: return "info.circle.fill" }
         }
     }
 }
@@ -759,6 +767,7 @@ struct AppWindow: View {
             Group {
                 switch name {
                 case "Files": FilesPanel()
+                case "Clipboard": ClipboardPanel()
                 case "Browser": BrowserPanel()
                 case "YouTube": YouTubePanel()
                 case "Flixed": FlixedPanel()
@@ -1170,7 +1179,7 @@ struct AIAgentPanel: View {
 struct VoiceControlPanel: View {
     let onCommand: (String) -> Void
     @StateObject private var speech = VoiceCommandRecognizer()
-    private let examples = ["Open AI Agent", "Ask AI Agent to research technology news", "Ask AI Agent to find legal live TV options", "Ask AI Agent to open Files", "Open Files", "Open YouTube", "Open Hand Control", "Start hand tracking", "Stop hand tracking", "Restore window", "Maximise window", "Go home", "Show notifications", "Close app"]
+    private let examples = ["Open AI Agent", "Ask AI Agent to research technology news", "Ask AI Agent to find legal live TV options", "Ask AI Agent to open Files", "Open Clipboard", "Open Widgets", "Open Files", "Open YouTube", "Open Hand Control", "Start hand tracking", "Stop hand tracking", "Open quick settings", "Restore window", "Maximise window", "Go home", "Show notifications", "Close app"]
     var body: some View {
         ScrollView {
             VStack(spacing: 18) {
@@ -1463,6 +1472,74 @@ struct StorePanel: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
+    }
+}
+
+struct ClipboardPanel: View {
+    @AppStorage("thompsonsClipboardItems") private var savedItemsJSON = "[]"
+    @State private var draft = ""
+    @State private var message = "Paste text here or capture the current clipboard."
+    private var clips: [String] {
+        guard let data = savedItemsJSON.data(using: .utf8),
+              let values = try? JSONDecoder().decode([String].self, from: data) else { return [] }
+        return values
+    }
+    var body: some View {
+        VStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("CLIPBOARD").font(.caption.weight(.bold)).tracking(1.5).foregroundStyle(.secondary)
+                TextEditor(text: $draft).frame(minHeight: 110).padding(6)
+                    .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+                HStack {
+                    Button { capturePasteboard() } label: { Label("Paste current clipboard", systemImage: "doc.on.clipboard") }.buttonStyle(.bordered)
+                    Spacer()
+                    Button { saveDraft() } label: { Label("Save clip", systemImage: "plus") }.buttonStyle(.borderedProminent)
+                        .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                Text(message).font(.caption).foregroundStyle(.secondary)
+            }.padding(14).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
+            List {
+                Section("Saved clips · \(clips.count)") {
+                    if clips.isEmpty { Text("Your saved clips will appear here.").foregroundStyle(.secondary) }
+                    else {
+                        ForEach(Array(clips.enumerated()), id: \.offset) { index, clip in
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(clip).lineLimit(4).textSelection(.enabled)
+                                HStack {
+                                    Button { UIPasteboard.general.string = clip; message = "Copied saved clip." } label: { Label("Copy", systemImage: "doc.on.doc") }
+                                    Spacer()
+                                    Button(role: .destructive) { removeClip(at: index) } label: { Image(systemName: "trash") }
+                                }.font(.caption)
+                            }.padding(.vertical, 4)
+                        }
+                    }
+                }
+            }.listStyle(.insetGrouped)
+        }.padding(.top, 8)
+    }
+    private func capturePasteboard() {
+        guard let value = UIPasteboard.general.string, !value.isEmpty else { message = "There is no text in the clipboard."; return }
+        draft = value
+        message = "Clipboard text loaded. Tap Save clip to keep it."
+    }
+    private func saveDraft() {
+        let value = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return }
+        var values = clips
+        values.insert(value, at: 0)
+        save(values)
+        draft = ""
+        message = "Clip saved on this iPhone."
+    }
+    private func removeClip(at index: Int) {
+        var values = clips
+        guard values.indices.contains(index) else { return }
+        values.remove(at: index)
+        save(values)
+    }
+    private func save(_ values: [String]) {
+        if let data = try? JSONEncoder().encode(Array(values.prefix(100))),
+           let text = String(data: data, encoding: .utf8) { savedItemsJSON = text }
     }
 }
 
