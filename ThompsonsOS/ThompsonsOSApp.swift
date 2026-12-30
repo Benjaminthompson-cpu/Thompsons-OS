@@ -409,7 +409,10 @@ struct DesktopView: View {
         let command = raw.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
         if command.contains("go home") || command == "home" || command.contains("show desktop") {
             selectedApp = nil; minimizedApps.removeAll(); showLauncher = false
-        } else if command.contains("open hand control") || command.contains("start hand control") {
+        } else if command.contains("start hand tracking") || command.contains("start hand control") {
+            open("Hand Control")
+            handTracking.start()
+        } else if command.contains("open hand control") {
             open("Hand Control")
         } else if command.contains("stop hand control") || command.contains("stop hand tracking") || command.contains("disable hand tracking") {
             handTracking.stop()
@@ -792,7 +795,7 @@ final class VoiceCommandRecognizer: ObservableObject {
 struct VoiceControlPanel: View {
     let onCommand: (String) -> Void
     @StateObject private var speech = VoiceCommandRecognizer()
-    private let examples = ["Open Files", "Open YouTube", "Open Hand Control", "Stop hand tracking", "Go home", "Show notifications", "Lock vault", "Close app"]
+    private let examples = ["Open Files", "Open YouTube", "Open Hand Control", "Start hand tracking", "Stop hand tracking", "Go home", "Show notifications", "Lock vault", "Close app"]
     var body: some View {
         ScrollView {
             VStack(spacing: 18) {
@@ -946,11 +949,12 @@ final class HandTrackingManager: NSObject, ObservableObject {
                 self.captureSession.sessionPreset = .vga640x480
                 // The virtual front camera follows the display hosting the app on iPhone Duo.
                 let discovery = AVCaptureDevice.DiscoverySession(
-                    deviceTypes: [.builtInWideAngleCamera, .builtInUltraWideCamera, .builtInTrueDepthCamera],
+                    deviceTypes: [.builtInWideAngleCamera, .builtInUltraWideCamera],
                     mediaType: .video,
                     position: .front
                 )
-                guard let camera = discovery.devices.first,
+                let camera = discovery.devices.first ?? AVCaptureDevice.default(.builtInTrueDepthCamera, for: .video, position: .front)
+                guard let camera,
                       let input = try? AVCaptureDeviceInput(device: camera),
                       self.captureSession.canAddInput(input) else {
                     self.captureSession.commitConfiguration()
@@ -981,7 +985,7 @@ final class HandTrackingManager: NSObject, ObservableObject {
 
     @MainActor func stop() {
         sessionQueue.async { [weak self] in self?.captureSession.stopRunning() }
-        frameProcessor.reset()
+        visionQueue.async { [weak frameProcessor] in frameProcessor?.reset() }
         isRunning = false
         isPinching = false
         status = "Hand tracking is off"
