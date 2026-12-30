@@ -294,7 +294,7 @@ struct DesktopView: View {
     @AppStorage("thompsonsAgentVoiceRequest") private var agentVoiceRequest = ""
     private let builtInApps = ["Files", "Clipboard", "Browser", "YouTube", "Flixed", "Gallery", "AI Agent", "Store", "Widgets", "Personalisation", "Voice Control", "Hand Control", "Settings", "Terminal", "About"]
     private var apps: [String] { builtInApps + MiniCatalogue.installed(installedMini) }
-    private let wallpapers = ["Aurora Peaks", "Deep Space", "Sakura Garden", "Emerald Coast", "Golden Dunes", "Glacier Blue", "Midnight City", "Autumn Forest", "Crimson Nebula", "Moonlit Lake", "Soft Graphite", "Ocean Mist"]
+    private let wallpapers = ["Aurora Peaks", "Deep Space", "Sakura Garden", "Emerald Coast", "Golden Dunes", "Glacier Blue", "Midnight City", "Autumn Forest", "Crimson Nebula", "Moonlit Lake", "Soft Graphite", "Ocean Mist", "My Photo"]
     private var orderedApps: [String] {
         let saved = savedAppOrder.split(separator: "|").map(String.init).filter { apps.contains($0) }
         var order = [String]()
@@ -353,6 +353,7 @@ struct DesktopView: View {
         case "Golden Dunes": return "golden-dunes.jpg"
         case "Glacier Blue": return "glacier-blue.jpg"
         case "Soft Graphite", "Ocean Mist": return ""
+        case "My Photo": return "user-wallpaper.jpg"
         default: return "aurora-peaks.jpg"
         }
     }
@@ -1124,11 +1125,26 @@ private enum WallpaperCache {
         cache.countLimit = 2
         return cache
     }()
+    static var photoURL: URL {
+        URL.applicationSupportDirectory.appending(path: "ThompsonsOS-Wallpaper", directoryHint: .isDirectory).appending(path: "user-wallpaper.jpg")
+    }
+    static func savePhoto(_ data: Data) throws {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 2048
+              ] as CFDictionary),
+              let jpeg = UIImage(cgImage: cg).jpegData(compressionQuality: 0.9) else { throw CocoaError(.fileReadCorruptFile) }
+        try FileManager.default.createDirectory(at: photoURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try jpeg.write(to: photoURL, options: .atomic)
+        images.removeObject(forKey: "user-wallpaper.jpg")
+    }
     static func image(_ name: String) -> UIImage? {
         guard !name.isEmpty else { return nil }
         let key = name as NSString
         if let cached = images.object(forKey: key) { return cached }
-        let url = Bundle.main.bundleURL.appendingPathComponent("Wallpapers").appendingPathComponent(name)
+        let url = name == "user-wallpaper.jpg" ? photoURL : Bundle.main.bundleURL.appendingPathComponent("Wallpapers").appendingPathComponent(name)
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -1639,7 +1655,7 @@ struct AIAgentPanel: View {
                 if http.statusCode == 200, let answer = object?["reply"] as? String {
                     messages.append((answer, false))
                     if noticesEnabled { notices = min(99, notices + 1) }
-                    connectionMessage = (object?["webSearch"] as? Bool == true) ? "Connected · web research used" : "Connected · ready"
+                    connectionMessage = (object?["webSearch"] as? Bool == true) ? "Connected · web research used" : (research ? "No live search results returned" : "Connected · ready")
                 } else {
                     messages.append(((object?["error"] as? String) ?? "The backend returned HTTP \(http.statusCode).", false))
                     connectionMessage = "Backend request failed"
@@ -1747,6 +1763,7 @@ struct AIAgentPanel: View {
 
             if conversationActive {
                 Toggle("Web research", isOn: $webResearch).font(.caption).padding(.horizontal, 14).padding(.top, 8)
+                if webResearch && !isSending { Text(connectionMessage).font(.caption2).foregroundStyle(.secondary).lineLimit(2) }
                 HStack(alignment: .bottom, spacing: 10) {
                     TextField("Message Thompsons AI…", text: $prompt, axis: .vertical)
                         .lineLimit(1...5).focused($promptFocused).submitLabel(.send)
@@ -2487,13 +2504,15 @@ struct WidgetsPanel: View {
 }
 
 struct PersonalisationPanel: View {
+    @State private var photoSelection: PhotosPickerItem?
+    @State private var photoStatus = ""
     @AppStorage("wallpaperEffects") private var effects = true
     @AppStorage("iconAppearance") private var iconAppearance = "Gradient"
     @AppStorage("thompsonsWallpaper") private var wallpaper = "Aurora Peaks"
     @AppStorage("thompsonsTheme") private var theme = "Aurora Glass"
     @AppStorage("thompsonsShowClock") private var showClock = true
     @AppStorage("thompsonsReduceMotion") private var reduceMotion = false
-    private let wallpapers = ["Aurora Peaks", "Deep Space", "Sakura Garden", "Emerald Coast", "Golden Dunes", "Glacier Blue", "Midnight City", "Autumn Forest", "Crimson Nebula", "Moonlit Lake", "Soft Graphite", "Ocean Mist"]
+    private let wallpapers = ["Aurora Peaks", "Deep Space", "Sakura Garden", "Emerald Coast", "Golden Dunes", "Glacier Blue", "Midnight City", "Autumn Forest", "Crimson Nebula", "Moonlit Lake", "Soft Graphite", "Ocean Mist", "My Photo"]
     private let themes = ["Aurora Glass", "Obsidian", "Ocean Luxe", "Sakura Bloom", "Emerald Isle", "Solar Flare", "Arctic Glow", "Cyber Neon", "Royal Amethyst", "Desert Dusk", "Graphite Pro", "Rose Gold", "Copper", "Mint Frost"]
     var body: some View {
         Form {
@@ -2501,10 +2520,15 @@ struct PersonalisationPanel: View {
                 Picker("Colour theme", selection: $theme) { ForEach(themes, id: \.self) { Text($0).tag($0) } }
             }
             Section("Wallpapers") {
-                ForEach(wallpapers, id: \.self) { item in
+                PhotosPicker(selection: $photoSelection, matching: .images) {
+                    Label("Choose photo wallpaper", systemImage: "photo")
+                }
+                if !photoStatus.isEmpty { Text(photoStatus).font(.caption).foregroundStyle(.secondary) }
+                ForEach(wallpapers.filter { $0 != "My Photo" || FileManager.default.fileExists(atPath: WallpaperCache.photoURL.path) }, id: \.self) { item in
                     HStack { Text(item); Spacer(); if wallpaper == item { Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint) } }
                         .contentShape(Rectangle()).onTapGesture { wallpaper = item }
                 }
+                Text("Your selected photo is stored locally and is not included in settings backups.").font(.caption).foregroundStyle(.secondary)
             }
             Section("Desktop behaviour") {
                 Picker("Icon appearance", selection: $iconAppearance) { ForEach(["Gradient","Solid","Outline"], id: \.self) { Text($0) } }
@@ -2513,6 +2537,18 @@ struct PersonalisationPanel: View {
                 Toggle("Reduce animations", isOn: $reduceMotion)
             }
             Section { Text("Use Home → Edit to change individual app symbols, folders and widget content.").font(.caption).foregroundStyle(.secondary) }
+        }
+        .task(id: photoSelection) {
+            guard let photoSelection else { return }
+            photoStatus = "Importing photo…"
+            do {
+                guard let data = try await photoSelection.loadTransferable(type: Data.self) else { throw CocoaError(.fileReadCorruptFile) }
+                try Task.checkCancellation()
+                try WallpaperCache.savePhoto(data)
+                wallpaper = "My Photo"
+                photoStatus = "Photo wallpaper saved"
+            } catch is CancellationError {
+            } catch { photoStatus = "Could not use that photo." }
         }
     }
 }
@@ -3056,7 +3092,7 @@ struct SettingsPanel: View {
                 Text("Changes the accent colour across the desktop and built-in apps.")
                     .font(.caption).foregroundStyle(.secondary)
                 Picker("Wallpaper", selection: $wallpaper) {
-                    ForEach(["Aurora Peaks", "Deep Space", "Sakura Garden", "Emerald Coast", "Golden Dunes", "Glacier Blue", "Midnight City", "Autumn Forest", "Crimson Nebula", "Moonlit Lake", "Soft Graphite", "Ocean Mist"], id: \.self) { Text($0).tag($0) }
+                    ForEach(["Aurora Peaks", "Deep Space", "Sakura Garden", "Emerald Coast", "Golden Dunes", "Glacier Blue", "Midnight City", "Autumn Forest", "Crimson Nebula", "Moonlit Lake", "Soft Graphite", "Ocean Mist", "My Photo"], id: \.self) { Text($0).tag($0) }
                 }
                 Text("You can also change the wallpaper from Quick settings on the desktop.").font(.caption).foregroundStyle(.secondary)
             }
