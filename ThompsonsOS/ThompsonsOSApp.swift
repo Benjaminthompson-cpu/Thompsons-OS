@@ -452,6 +452,12 @@ struct DesktopView: View {
             showNotifications = true; showQuickPanel = false
         } else if command.contains("quick settings") || command.contains("quick panel") {
             showQuickPanel = true; showNotifications = false
+        } else if command.contains("maximise window") || command.contains("maximize window") {
+            isWindowMaximized = true
+            windowOffset = .zero
+            dragStart = .zero
+        } else if command.contains("restore window") || command.contains("unmaximise window") || command.contains("unmaximize window") {
+            isWindowMaximized = false
         } else if command.contains("close app") || command == "close" {
             closeApp()
         } else if command.contains("minimise") || command.contains("minimize") {
@@ -854,7 +860,7 @@ final class VoiceCommandRecognizer: ObservableObject {
 struct VoiceControlPanel: View {
     let onCommand: (String) -> Void
     @StateObject private var speech = VoiceCommandRecognizer()
-    private let examples = ["Open Files", "Open YouTube", "Open Hand Control", "Start hand tracking", "Stop hand tracking", "Go home", "Show notifications", "Lock vault", "Close app"]
+    private let examples = ["Open Files", "Open YouTube", "Open Hand Control", "Start hand tracking", "Stop hand tracking", "Restore window", "Maximise window", "Go home", "Show notifications", "Lock vault", "Close app"]
     var body: some View {
         ScrollView {
             VStack(spacing: 18) {
