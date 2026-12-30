@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>NSFaceIDUsageDescription</key>
+    <string>Unlock Thompsons OS when app lock is enabled.</string>
     <key>NSLocationWhenInUseUsageDescription</key>
     <string>Thompsons OS uses your location only when you request a local weather forecast.</string>
     <key>NSCameraUsageDescription</key>
