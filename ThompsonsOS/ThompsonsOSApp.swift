@@ -7,6 +7,8 @@ import Vision
 import Speech
 import AVFoundation
 import Security
+import CoreLocation
+import QuickLook
 
 @main
 struct ThompsonsOSApp: App {
@@ -46,7 +48,7 @@ struct DesktopView: View {
     @AppStorage("thompsonsAppOrder") private var savedAppOrder = ""
     @AppStorage("thompsonsBrowserRequest") private var browserRequest = ""
     @AppStorage("thompsonsAgentVoiceRequest") private var agentVoiceRequest = ""
-    private let apps = ["Files", "Browser", "YouTube", "Flixed", "Gallery", "AI Agent", "Store", "Widgets", "Personalisation", "Voice Control", "Hand Control", "Settings", "Terminal", "About"]
+    private let apps = ["Files", "Clipboard", "Browser", "YouTube", "Flixed", "Gallery", "AI Agent", "Store", "Widgets", "Personalisation", "Voice Control", "Hand Control", "Settings", "Terminal", "About"]
     private let wallpapers = ["Aurora Peaks", "Deep Space", "Sakura Garden", "Emerald Coast", "Golden Dunes", "Glacier Blue", "Midnight City", "Autumn Forest", "Crimson Nebula", "Moonlit Lake"]
     private var orderedApps: [String] {
         let saved = savedAppOrder.split(separator: "|").map(String.init).filter { apps.contains($0) }
@@ -206,41 +208,46 @@ struct DesktopView: View {
     @ViewBuilder
     private var quickPanelOverlay: some View {
         if showQuickPanel {
-        VStack(alignment: .leading, spacing: 16) {
-        HStack { Text("Quick settings").font(.headline); Spacer(); Button { showQuickPanel = false } label: { Image(systemName: "xmark.circle.fill") } }
-        Toggle("Reduce animations", isOn: $reduceMotion).tint(.cyan)
-        Toggle("Wi-Fi", isOn: $wifiEnabled).tint(.cyan)
-        Toggle("Bluetooth", isOn: $bluetoothEnabled).tint(.cyan)
-        Toggle("Focus mode", isOn: $focusEnabled).tint(.cyan)
-        Text("Wallpaper").font(.subheadline.weight(.semibold))
-        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-        ForEach(wallpapers, id: \.self) { item in
-        Button { wallpaper = item } label: {
-        HStack { Text(item); Spacer(); if wallpaper == item { Image(systemName: "checkmark") } }
-        .font(.caption.weight(.medium)).padding(10)
-        .background(wallpaper == item ? .white.opacity(0.22) : .white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
-        }.buttonStyle(.plain)
-        }
-        }
-        Divider().overlay(.white.opacity(0.15))
-        Text("Personalisation").font(.subheadline.weight(.semibold))
-        Picker("Desktop layout", selection: $desktopLayout) {
-        Text("Adaptive").tag("Adaptive")
-        Text("Compact").tag("Compact")
-        Text("Spacious").tag("Spacious")
-        }.pickerStyle(.segmented)
-        HStack { Text("Icon size"); Slider(value: $iconScale, in: 0.75...1.35, step: 0.05) }
-        Toggle("Taskbar app labels", isOn: $showTaskbarLabels).tint(.cyan)
-        HStack {
-        Label("Recent", systemImage: "clock")
-        Spacer()
-        Text(recentApps.isEmpty ? "No recent apps" : recentApps.prefix(3).joined(separator: " · ")).font(.caption).lineLimit(1)
-        }.foregroundStyle(.secondary)
-        }
-        .padding(18).foregroundStyle(.white)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22))
-        .padding(.horizontal, 18).frame(maxHeight: .infinity, alignment: .top).padding(.top, 56)
-        .transition(.move(edge: .top).combined(with: .opacity))
+            VStack(alignment: .leading, spacing: 16) {
+                HStack { Text("Control Centre").font(.headline); Spacer(); Button { showQuickPanel = false } label: { Image(systemName: "xmark.circle.fill") } }
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("Screen brightness", systemImage: "sun.max.fill")
+                    Slider(value: Binding(get: { Double(UIScreen.main.brightness) }, set: { UIScreen.main.brightness = CGFloat($0) }), in: 0...1)
+                }
+                Toggle("Reduce animations", isOn: $reduceMotion).tint(.cyan)
+                Toggle("Thompsons focus preference", isOn: $focusEnabled).tint(.cyan)
+                Text("Wi-Fi, Bluetooth and iOS Focus are controlled by iPhone. Thompsons OS cannot switch those system settings directly.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Divider().overlay(.white.opacity(0.15))
+                Text("Wallpaper").font(.subheadline.weight(.semibold))
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                    ForEach(wallpapers, id: \.self) { item in
+                        Button { wallpaper = item } label: {
+                            HStack { Text(item); Spacer(); if wallpaper == item { Image(systemName: "checkmark") } }
+                                .font(.caption.weight(.medium)).padding(10)
+                                .background(wallpaper == item ? .white.opacity(0.22) : .white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                        }.buttonStyle(.plain)
+                    }
+                }
+                Divider().overlay(.white.opacity(0.15))
+                Text("Personalisation").font(.subheadline.weight(.semibold))
+                Picker("Desktop layout", selection: $desktopLayout) {
+                    Text("Adaptive").tag("Adaptive")
+                    Text("Compact").tag("Compact")
+                    Text("Spacious").tag("Spacious")
+                }.pickerStyle(.segmented)
+                HStack { Text("Icon size"); Slider(value: $iconScale, in: 0.75...1.35, step: 0.05) }
+                Toggle("Taskbar app labels", isOn: $showTaskbarLabels).tint(.cyan)
+                HStack {
+                    Label("Recent", systemImage: "clock")
+                    Spacer()
+                    Text(recentApps.isEmpty ? "No recent apps" : recentApps.prefix(3).joined(separator: " · ")).font(.caption).lineLimit(1)
+                }.foregroundStyle(.secondary)
+            }
+            .padding(18).foregroundStyle(.white)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22))
+            .padding(.horizontal, 18).frame(maxHeight: .infinity, alignment: .top).padding(.top, 56)
+            .transition(.move(edge: .top).combined(with: .opacity))
         }
     }
 
@@ -427,6 +434,10 @@ struct DesktopView: View {
             open("AI Agent")
         } else if command == "open ai agent" {
             open("AI Agent")
+        } else if command == "open clipboard" || command == "open clipboard manager" {
+            open("Clipboard")
+        } else if command == "open weather" || command == "show weather" {
+            open("Widgets")
         } else if command.hasPrefix("search web for ") || command.hasPrefix("search for ") || command.hasPrefix("look up ") || command.hasPrefix("find online ") || command.hasPrefix("find a stream for ") || command.hasPrefix("where can i watch ") {
             let prefixes = ["search web for ", "search for ", "look up ", "find online ", "find a stream for ", "where can i watch "]
             var query = command
@@ -569,6 +580,7 @@ struct DesktopView: View {
     }
     private func icon(for app: String) -> String {
         if app == "AI Agent" { return "sparkles" }
+        if app == "Clipboard" { return "doc.on.clipboard.fill" }
         if app == "Voice Control" { return "waveform" }
         if app == "Hand Control" { return "hand.point.up.left.fill" }
         if app == "YouTube" { return "play.rectangle.fill" }
@@ -587,7 +599,8 @@ struct DesktopView: View {
         case "Royal Amethyst":
             switch app { case "Files": return "folder.badge.gearshape"; case "Browser": return "globe"; case "Gallery": return "sparkles"; case "Settings": return "gearshape.2"; case "Store": return "bag.fill"; case "Widgets": return "calendar"; case "Personalisation": return "paintpalette.fill"; case "Terminal": return "terminal"; default: return "crown.fill" }
         default:
-            switch app { case "Files": return "folder.fill"; case "Browser": return "globe"; case "Gallery": return "photo.on.rectangle"; case "Settings": return "gearshape.fill"; case "Store": return "bag.fill"; case "Widgets": return "square.grid.2x2.fill"; case "Personalisation": return "paintpalette.fill"; case "Terminal": return "terminal.fill"; default: return "info.circle.fill" }
+            switch app { case "Files": return "folder.fill"
+        case "Clipboard": return "doc.on.clipboard.fill"; case "Browser": return "globe"; case "Gallery": return "photo.on.rectangle"; case "Settings": return "gearshape.fill"; case "Store": return "bag.fill"; case "Widgets": return "square.grid.2x2.fill"; case "Personalisation": return "paintpalette.fill"; case "Terminal": return "terminal.fill"; default: return "info.circle.fill" }
         }
     }
 }
@@ -759,6 +772,7 @@ struct AppWindow: View {
             Group {
                 switch name {
                 case "Files": FilesPanel()
+                case "Clipboard": ClipboardPanel()
                 case "Browser": BrowserPanel()
                 case "YouTube": YouTubePanel()
                 case "Flixed": FlixedPanel()
@@ -1170,7 +1184,7 @@ struct AIAgentPanel: View {
 struct VoiceControlPanel: View {
     let onCommand: (String) -> Void
     @StateObject private var speech = VoiceCommandRecognizer()
-    private let examples = ["Open AI Agent", "Ask AI Agent to research technology news", "Ask AI Agent to find legal live TV options", "Ask AI Agent to open Files", "Open Files", "Open YouTube", "Open Hand Control", "Start hand tracking", "Stop hand tracking", "Restore window", "Maximise window", "Go home", "Show notifications", "Close app"]
+    private let examples = ["Open AI Agent", "Ask AI Agent to research technology news", "Ask AI Agent to find legal live TV options", "Ask AI Agent to open Files", "Open Clipboard", "Open Widgets", "Open Files", "Open YouTube", "Open Hand Control", "Start hand tracking", "Stop hand tracking", "Open quick settings", "Restore window", "Maximise window", "Go home", "Show notifications", "Close app"]
     var body: some View {
         ScrollView {
             VStack(spacing: 18) {
@@ -1466,6 +1480,252 @@ struct StorePanel: View {
     }
 }
 
+struct ClipboardPanel: View {
+    @AppStorage("thompsonsClipboardItems") private var savedItemsJSON = "[]"
+    @State private var draft = ""
+    @State private var message = "Paste text here or capture the current clipboard."
+    private var clips: [String] {
+        guard let data = savedItemsJSON.data(using: .utf8),
+              let values = try? JSONDecoder().decode([String].self, from: data) else { return [] }
+        return values
+    }
+    var body: some View {
+        VStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("CLIPBOARD").font(.caption.weight(.bold)).tracking(1.5).foregroundStyle(.secondary)
+                TextEditor(text: $draft).frame(minHeight: 110).padding(6)
+                    .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+                HStack {
+                    Button { capturePasteboard() } label: { Label("Paste current clipboard", systemImage: "doc.on.clipboard") }.buttonStyle(.bordered)
+                    Spacer()
+                    Button { saveDraft() } label: { Label("Save clip", systemImage: "plus") }.buttonStyle(.borderedProminent)
+                        .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                Text(message).font(.caption).foregroundStyle(.secondary)
+            }.padding(14).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
+            List {
+                Section("Saved clips · \(clips.count)") {
+                    if clips.isEmpty { Text("Your saved clips will appear here.").foregroundStyle(.secondary) }
+                    else {
+                        ForEach(Array(clips.enumerated()), id: \.offset) { index, clip in
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(clip).lineLimit(4).textSelection(.enabled)
+                                HStack {
+                                    Button { UIPasteboard.general.string = clip; message = "Copied saved clip." } label: { Label("Copy", systemImage: "doc.on.doc") }
+                                    Spacer()
+                                    Button(role: .destructive) { removeClip(at: index) } label: { Image(systemName: "trash") }
+                                }.font(.caption)
+                            }.padding(.vertical, 4)
+                        }
+                    }
+                }
+            }.listStyle(.insetGrouped)
+        }.padding(.top, 8)
+    }
+    private func capturePasteboard() {
+        guard let value = UIPasteboard.general.string, !value.isEmpty else { message = "There is no text in the clipboard."; return }
+        draft = value
+        message = "Clipboard text loaded. Tap Save clip to keep it."
+    }
+    private func saveDraft() {
+        let value = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return }
+        var values = clips
+        values.insert(value, at: 0)
+        save(values)
+        draft = ""
+        message = "Clip saved on this iPhone."
+    }
+    private func removeClip(at index: Int) {
+        var values = clips
+        guard values.indices.contains(index) else { return }
+        values.remove(at: index)
+        save(values)
+    }
+    private func save(_ values: [String]) {
+        if let data = try? JSONEncoder().encode(Array(values.prefix(100))),
+           let text = String(data: data, encoding: .utf8) { savedItemsJSON = text }
+    }
+}
+
+private struct OpenMeteoForecast: Decodable {
+    struct Current: Decodable {
+        let temperature_2m: Double
+        let apparent_temperature: Double
+        let weather_code: Int
+        let wind_speed_10m: Double
+    }
+    struct Daily: Decodable {
+        let time: [String]
+        let weather_code: [Int]
+        let temperature_2m_max: [Double]
+        let temperature_2m_min: [Double]
+    }
+    let current: Current
+    let daily: Daily
+}
+
+@MainActor
+private final class WeatherLocationModel: NSObject, ObservableObject, CLLocationManagerDelegate {
+    @Published var forecast: OpenMeteoForecast?
+    @Published var status = "Tap below to get a local forecast."
+    @Published var isLoading = false
+    private let manager = CLLocationManager()
+    override init() {
+        super.init()
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyKilometer
+    }
+    func requestWeather() {
+        guard CLLocationManager.locationServicesEnabled() else {
+            status = "Location Services are turned off on this iPhone."
+            return
+        }
+        isLoading = true
+        switch manager.authorizationStatus {
+        case .authorizedAlways, .authorizedWhenInUse:
+            status = "Finding your location…"
+            manager.requestLocation()
+        case .denied, .restricted:
+            isLoading = false
+            status = "Location permission is off. Enable it in iPhone Settings."
+        case .notDetermined:
+            status = "Requesting location permission…"
+            manager.requestWhenInUseAuthorization()
+        @unknown default:
+            isLoading = false
+            status = "Location permission is unavailable."
+        }
+    }
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        if manager.authorizationStatus == .authorizedAlways || manager.authorizationStatus == .authorizedWhenInUse {
+            manager.requestLocation()
+        } else if manager.authorizationStatus == .denied || manager.authorizationStatus == .restricted {
+            isLoading = false
+            status = "Location permission is off. Enable it in iPhone Settings."
+        }
+    }
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        isLoading = false
+        status = "Couldn't get your location. Try again."
+    }
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard let location = locations.last else {
+            isLoading = false
+            status = "Location unavailable."
+            return
+        }
+        fetch(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude)
+    }
+    private func fetch(latitude: Double, longitude: Double) {
+        var components = URLComponents(string: "https://api.open-meteo.com/v1/forecast")!
+        components.queryItems = [
+            URLQueryItem(name: "latitude", value: String(latitude)),
+            URLQueryItem(name: "longitude", value: String(longitude)),
+            URLQueryItem(name: "current", value: "temperature_2m,apparent_temperature,weather_code,wind_speed_10m"),
+            URLQueryItem(name: "daily", value: "weather_code,temperature_2m_max,temperature_2m_min"),
+            URLQueryItem(name: "forecast_days", value: "7"),
+            URLQueryItem(name: "timezone", value: "auto")
+        ]
+        guard let url = components.url else {
+            isLoading = false
+            status = "Couldn't build the weather request."
+            return
+        }
+        Task {
+            do {
+                let (data, response) = try await URLSession.shared.data(from: url)
+                guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+                forecast = try JSONDecoder().decode(OpenMeteoForecast.self, from: data)
+                status = "Live forecast · Open-Meteo"
+            } catch {
+                status = "Weather couldn't load. Check your internet connection."
+            }
+            isLoading = false
+        }
+    }
+}
+
+private struct WeatherCard: View {
+    @StateObject private var model = WeatherLocationModel()
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Live weather", systemImage: "cloud.sun.fill").font(.headline)
+                Spacer()
+                if model.isLoading { ProgressView() }
+            }
+            if let forecast = model.forecast {
+                HStack(spacing: 14) {
+                    Image(systemName: weatherSymbol(forecast.current.weather_code))
+                        .font(.system(size: 42)).foregroundStyle(.tint)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("\(Int(forecast.current.temperature_2m.rounded()))°")
+                            .font(.system(size: 38, weight: .light, design: .rounded))
+                        Text(weatherDescription(forecast.current.weather_code)).font(.subheadline.weight(.medium))
+                        Text("Feels like \(Int(forecast.current.apparent_temperature.rounded()))° · Wind \(Int(forecast.current.wind_speed_10m.rounded())) km/h")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                ForEach(forecast.daily.time.indices, id: \.self) { index in
+                    HStack {
+                        Text(dayLabel(forecast.daily.time[index])).frame(width: 48, alignment: .leading)
+                        Image(systemName: weatherSymbol(forecast.daily.weather_code[index])).frame(width: 28)
+                        Spacer()
+                        Text("\(Int(forecast.daily.temperature_2m_min[index].rounded()))°").foregroundStyle(.secondary)
+                        Text("\(Int(forecast.daily.temperature_2m_max[index].rounded()))°").fontWeight(.semibold)
+                    }.font(.caption)
+                }
+            } else {
+                Text("Get a live local forecast and 7-day outlook. Your location is only used to request weather.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Text(model.status).font(.caption2).foregroundStyle(.secondary)
+            Button { model.requestWeather() } label: {
+                Label(model.forecast == nil ? "Use my location" : "Refresh forecast", systemImage: "location.fill")
+                    .font(.subheadline.weight(.semibold))
+            }.buttonStyle(.borderedProminent).disabled(model.isLoading)
+            Text("Weather by Open-Meteo. No API key or subscription required.")
+                .font(.caption2).foregroundStyle(.tertiary)
+        }.padding(18).frame(maxWidth: .infinity, alignment: .leading)
+            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
+    }
+    private func dayLabel(_ value: String) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd"
+        guard let date = formatter.date(from: value) else { return value }
+        return date.formatted(.dateTime.weekday(.abbreviated))
+    }
+    private func weatherDescription(_ code: Int) -> String {
+        switch code {
+        case 0: return "Clear"
+        case 1: return "Mostly clear"
+        case 2: return "Partly cloudy"
+        case 3: return "Overcast"
+        case 45, 48: return "Fog"
+        case 51, 53, 55, 56, 57: return "Drizzle"
+        case 61, 63, 65, 66, 67: return "Rain"
+        case 71, 73, 75, 77: return "Snow"
+        case 80, 81, 82: return "Rain showers"
+        case 85, 86: return "Snow showers"
+        case 95, 96, 99: return "Thunderstorm"
+        default: return "Conditions unavailable"
+        }
+    }
+    private func weatherSymbol(_ code: Int) -> String {
+        switch code {
+        case 0: return "sun.max.fill"
+        case 1, 2: return "cloud.sun.fill"
+        case 3: return "cloud.fill"
+        case 45, 48: return "cloud.fog.fill"
+        case 51...67, 80...82: return "cloud.rain.fill"
+        case 71...77, 85, 86: return "cloud.snow.fill"
+        case 95...99: return "cloud.bolt.rain.fill"
+        default: return "cloud.fill"
+        }
+    }
+}
+
 struct WidgetsPanel: View {
     @State private var now = Date()
     @State private var batteryLevel = UIDevice.current.batteryLevel
@@ -1511,12 +1771,7 @@ struct WidgetsPanel: View {
                         Text("Battery level is unavailable on this device.").font(.caption).foregroundStyle(.secondary)
                     }
                 }.padding(18).frame(maxWidth: .infinity, alignment: .leading).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
-                VStack(alignment: .leading, spacing: 8) {
-                    Label("Weather", systemImage: "cloud.sun.fill").font(.headline)
-                    Text("Open the Weather service to view the current forecast. Thompsons OS does not currently retrieve live weather data itself.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Link(destination: URL(string: "https://weather.com")!) { Label("Open weather forecast", systemImage: "arrow.up.right").font(.subheadline.weight(.semibold)) }
-                }.padding(18).frame(maxWidth: .infinity, alignment: .leading).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
+                WeatherCard()
             }.padding()
         }
         .onAppear { UIDevice.current.isBatteryMonitoringEnabled = true; refreshDevice() }
@@ -1562,13 +1817,15 @@ extension URL {
 struct FilesPanel: View {
     @State private var showingImporter = false
     @State private var files: [URL] = []
+    @State private var previewURL: URL?
     @State private var message: String?
     @State private var searchText = ""
     @State private var sortByName = true
+    @State private var onlyFavourites = false
     @AppStorage("thompsonsFavouriteFiles") private var favouriteNames = ""
     private var favourites: Set<String> { Set(favouriteNames.split(separator: "|").map(String.init)) }
     private var visibleFiles: [URL] {
-        let filtered = files.filter { searchText.isEmpty || $0.lastPathComponent.localizedCaseInsensitiveContains(searchText) }
+        let filtered = files.filter { (!onlyFavourites || favourites.contains($0.lastPathComponent)) && (searchText.isEmpty || $0.lastPathComponent.localizedCaseInsensitiveContains(searchText)) }
         return filtered.sorted { a, b in
             if sortByName { return a.lastPathComponent.localizedCaseInsensitiveCompare(b.lastPathComponent) == .orderedAscending }
             let ad = (try? a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
@@ -1593,6 +1850,7 @@ struct FilesPanel: View {
             Section("On this iPhone") {
                 TextField("Search files", text: $searchText)
                 Picker("Sort by", selection: $sortByName) { Text("Name").tag(true); Text("Recently changed").tag(false) }.pickerStyle(.segmented)
+                Toggle("Favourites only", isOn: $onlyFavourites)
                 if files.isEmpty {
                     ContentUnavailableView("No files yet", systemImage: "folder", description: Text("Import a document or file to get started."))
                 } else {
@@ -1605,6 +1863,8 @@ struct FilesPanel: View {
                                 }
                             }
                             Spacer()
+                            Button { previewURL = file } label: { Image(systemName: "eye").foregroundStyle(.tint) }.buttonStyle(.plain)
+                                .accessibilityLabel("Preview file")
                             Button { toggleFavourite(file) } label: { Image(systemName: favourites.contains(file.lastPathComponent) ? "star.fill" : "star").foregroundStyle(favourites.contains(file.lastPathComponent) ? .yellow : .secondary) }.buttonStyle(.plain)
                         }
                     }
@@ -1614,6 +1874,7 @@ struct FilesPanel: View {
             if let message { Text(message).font(.caption).foregroundStyle(.secondary) }
         }
         .onAppear(perform: refresh)
+        .quickLookPreview($previewURL)
         .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             do {
                 for source in try result.get() {
