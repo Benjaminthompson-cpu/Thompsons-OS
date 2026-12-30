@@ -1,5 +1,6 @@
 import SwiftUI
 import Foundation
+import CryptoKit
 import Network
 import Darwin
 
@@ -25,6 +26,13 @@ final class Phase6VM: ObservableObject {
     private var directory: URL?
     private let queue = DispatchQueue(label: "os.thompsons.vm.sockets")
     private let assetBase = "https://dl-cdn.alpinelinux.org/alpine/v3.23/releases/aarch64/netboot-3.23.1/"
+    // Pinned to the exact files independently retrieved from the official
+    // Alpine 3.23.1 release directory. The ARM64 kernel is an EFI zboot
+    // executable (MZ/zimg with a gzip payload), supported by QEMU 9.1.2.
+    private let assetSpecs: [String: (size: Int, sha256: String)] = [
+        "vmlinuz-virt": (10_236_416, "7bb44b5d23d22f371564a7cf97726748a38290f5dae18cc8f97045b09405081e"),
+        "initramfs-virt": (9_098_082, "90b26c3043b9b6d9721ea4b08a10c5c127daea8a3309805d7dc0d666a965c923")
+    ]
 
     private var engine: URL {
         Bundle.main.bundleURL.appendingPathComponent("Frameworks/qemu-aarch64-softmmu.framework/qemu-aarch64-softmmu")
@@ -40,8 +48,37 @@ final class Phase6VM: ObservableObject {
     private var kernel: URL { assets.appendingPathComponent("vmlinuz-virt") }
     private var initrd: URL { assets.appendingPathComponent("initramfs-virt") }
     private init() {
-        assetsPresent = FileManager.default.fileExists(atPath: kernel.path) &&
-            FileManager.default.fileExists(atPath: initrd.path)
+        assetsPresent = cachedAssetsValid()
+    }
+
+    private func downloadError(_ description: String) -> NSError {
+        NSError(domain: "ThompsonsOS.Phase6.Alpine", code: 1,
+                userInfo: [NSLocalizedDescriptionKey: description])
+    }
+
+    private func validateAsset(_ name: String, at url: URL) throws {
+        guard let spec = assetSpecs[name] else {
+            throw downloadError("Unknown Alpine asset: \(name).")
+        }
+        let size = (try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.intValue ?? 0
+        guard size == spec.size else {
+            throw downloadError("\(name): received \(size) bytes; expected \(spec.size).")
+        }
+        let data = try Data(contentsOf: url, options: .mappedIfSafe)
+        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        guard digest == spec.sha256 else {
+            throw downloadError("\(name): SHA-256 does not match the official Alpine 3.23.1 file.")
+        }
+    }
+
+    private func cachedAssetsValid() -> Bool {
+        do {
+            try validateAsset("vmlinuz-virt", at: kernel)
+            try validateAsset("initramfs-virt", at: initrd)
+            return true
+        } catch {
+            return false
+        }
     }
 
     func download() {
@@ -57,21 +94,13 @@ final class Phase6VM: ObservableObject {
                     let destination = assets.appendingPathComponent(name)
                     let url = URL(string: assetBase + name)!
                     let (temporary, response) = try await URLSession.shared.download(from: url)
-                    guard let http = response as? HTTPURLResponse, http.statusCode == 200,
-                          let size = try fm.attributesOfItem(atPath: temporary.path)[.size] as? NSNumber,
-                          size.intValue > 100_000, size.intValue < 64 * 1024 * 1024 else {
-                        throw CocoaError(.fileReadCorruptFile)
+                    guard let http = response as? HTTPURLResponse else {
+                        throw downloadError("\(name): no HTTP response.")
                     }
-                    let handle = try FileHandle(forReadingFrom: temporary)
-                    let header = try handle.read(upToCount: 64) ?? Data()
-                    try handle.close()
-                    let gzip = header.starts(with: [0x1f, 0x8b])
-                    let armImage = header.count >= 60 && Array(header[56..<60]) == [0x41, 0x52, 0x4d, 0x64]
-                    let cpio = header.starts(with: Array("070701".utf8))
-                    let zstd = header.starts(with: [0x28, 0xb5, 0x2f, 0xfd])
-                    guard name == "vmlinuz-virt" ? (gzip || armImage) : (gzip || cpio || zstd) else {
-                        throw CocoaError(.fileReadCorruptFile)
+                    guard http.statusCode == 200 else {
+                        throw downloadError("\(name): HTTP \(http.statusCode).")
                     }
+                    try validateAsset(name, at: temporary)
                     let staging = assets.appendingPathComponent(name + ".partial")
                     if fm.fileExists(atPath: staging.path) { try fm.removeItem(at: staging) }
                     try fm.moveItem(at: temporary, to: staging)
@@ -82,8 +111,7 @@ final class Phase6VM: ObservableObject {
                 assetsPresent = true
                 status = "Alpine boot files ready (RAM-only)"
             } catch {
-                assetsPresent = FileManager.default.fileExists(atPath: kernel.path) &&
-                    FileManager.default.fileExists(atPath: initrd.path)
+                assetsPresent = cachedAssetsValid()
                 status = "Download failed: \(error.localizedDescription)"
             }
         }
