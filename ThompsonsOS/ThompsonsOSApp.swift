@@ -214,6 +214,7 @@ struct DesktopView: View {
             }
         }
         .tint(themeAccent)
+        .ignoresSafeArea()
     }
 
 
