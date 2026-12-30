@@ -1,3 +1,4 @@
+// iPhone Duo display layout compatibility
 import SwiftUI
 import PhotosUI
 import UniformTypeIdentifiers
