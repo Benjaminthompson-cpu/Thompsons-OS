@@ -66,6 +66,10 @@ private struct ScaledDesktop: View {
 
 // Keep home navigation adaptive to the available safe-area geometry across iPhone Duo poses.
 struct DesktopView: View {
+    @AppStorage("featureSplit") private var allowSplit = true
+    @AppStorage("featureFolders") private var allowFolders = true
+    @AppStorage("featureIcons") private var allowIcons = true
+    @AppStorage("featureCache") private var allowCache = true
     @AppStorage("folderMap") private var folders = ""
     @AppStorage("iconMap") private var symbols = ""
     @AppStorage("widgetLarge") private var bigWidget = true
@@ -82,6 +86,7 @@ struct DesktopView: View {
     @State private var initialScale: CGFloat?
     @State private var cached = [String]()
     @State private var browserAlive = false
+    @AppStorage("featureNotices") private var noticesEnabled = true
     @AppStorage("osNotices") private var notices = 0
     private func mapped(_ raw: String) -> [String:String] {
         (try? JSONDecoder().decode([String:String].self, from: Data(raw.utf8))) ?? [:]
@@ -97,22 +102,28 @@ struct DesktopView: View {
         mapped(folders).mapValues { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
     }
     @ViewBuilder private var designOptions: some View {
-        Section("Widget") {
-            Picker("Content", selection: $widgetKind) {
-                ForEach(["Day","Clock","Calendar"], id: \.self) { Text($0) }
+        if homeWidget {
+            Section("Widget") {
+                Picker("Content", selection: $widgetKind) {
+                    ForEach(["Day","Clock","Calendar"], id: \.self) { Text($0) }
+                }
+                Toggle("Large widget", isOn: $bigWidget)
+                Toggle("Place below apps", isOn: $below)
             }
-            Toggle("Large widget", isOn: $bigWidget)
-            Toggle("Place below apps", isOn: $below)
         }
-        Section("Folders and icons") {
-            Text("Give apps the same folder name to group them. Clear the name to remove an app.").font(.caption)
-            ForEach(apps, id: \.self) { app in
-                DisclosureGroup(app) {
-                    TextField("Folder name", text: entry($folders, app))
-                    Picker("Icon", selection: entry($symbols, app)) {
-                        Text("Original").tag("")
-                        ForEach(["heart.fill","star.fill","bolt.fill","moon.fill","flame.fill","leaf.fill","gamecontroller.fill","camera.fill","music.note","cloud.fill"], id: \.self) { symbol in
-                            Image(systemName: symbol).tag(symbol)
+        if allowFolders || allowIcons {
+            Section("Folders and icons") {
+                Text("Give apps the same folder name to group them. Clear the name to remove an app.").font(.caption)
+                ForEach(apps, id: \.self) { app in
+                    DisclosureGroup(app) {
+                        if allowFolders { TextField("Folder name", text: entry($folders, app)) }
+                        if allowIcons {
+                            Picker("Icon", selection: entry($symbols, app)) {
+                                Text("Original").tag("")
+                                ForEach(["heart.fill","star.fill","bolt.fill","moon.fill","flame.fill","leaf.fill","gamecontroller.fill","camera.fill","music.note","cloud.fill"], id: \.self) { symbol in
+                                    Image(systemName: symbol).tag(symbol)
+                                }
+                            }
                         }
                     }
                 }
@@ -138,7 +149,7 @@ struct DesktopView: View {
         }.buttonStyle(.plain)
     }
     private var homeItems: some View {
-        let groups = homeGroups
+        let groups = allowFolders ? homeGroups : [:]
         return ForEach(orderedApps, id: \.self) { app in
             if let folder = groups[app], !folder.isEmpty {
                 if orderedApps.first(where: { groups[$0] == folder }) == app {
@@ -276,7 +287,7 @@ struct DesktopView: View {
     }
     private func minimizeApp() {
         guard let app = selectedApp else { return }
-        cached = [app]
+        cached = allowCache ? [app] : []
         handTracking.stop()
         animate {
             minimizedApps.insert(app)
@@ -438,6 +449,14 @@ struct DesktopView: View {
         .onChange(of: secondary) { _, app in if app == "Browser" { browserAlive = true } }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in cached = [] }
         .sheet(isPresented: $editingHome) { layoutEditor }
+        .onChange(of: allowSplit) { _, allowed in
+            if !allowed {
+                if secondary == "Settings" { selectedApp = "Settings" }
+                secondary = nil
+            }
+        }
+        .onChange(of: allowCache) { _, allowed in if !allowed { cached = [] } }
+        .onChange(of: quickAI) { _, allowed in if !allowed { showingAI = false } }
         .statusBarHidden(fullScreen)
         .persistentSystemOverlays(fullScreen ? .hidden : .automatic)
         .tint(themeAccent)
@@ -538,7 +557,7 @@ struct DesktopView: View {
         HStack { Text("Notification centre").font(.headline); Spacer(); Button { showNotifications = false } label: { Image(systemName: "xmark.circle.fill") } }
         VStack(alignment: .leading, spacing: 10) {
         Label("Notification centre", systemImage: "bell.badge.fill").font(.subheadline.weight(.semibold))
-        if notices > 0 {
+        if noticesEnabled && notices > 0 {
             Button("AI replies: \(notices) · Open chat") { notices = 0; showNotifications = false; open("AI Agent") }
             Button("Clear notifications") { notices = 0 }
         }
@@ -583,7 +602,7 @@ struct DesktopView: View {
     @ViewBuilder private func appWindows(in geometry: GeometryProxy) -> some View {
         let size = geometry.size
         let wide = size.width >= 660
-        let paired = selectedApp != nil && secondary != nil && secondary != selectedApp
+        let paired = allowSplit && selectedApp != nil && secondary != nil && secondary != selectedApp
         let floating = autoDesktop && wide && !paired && selectedApp != nil
         let axis = wide ? size.width : size.height
         let limit = min(0.5, (wide ? 310 : 230) / max(axis, 1))
@@ -615,7 +634,7 @@ struct DesktopView: View {
                     onWindowDragChanged: { delta in
                         windowOffset = CGSize(width: dragStart.width + delta.width, height: dragStart.height + delta.height)
                     }, onWindowDragEnded: { dragStart = windowOffset },
-                    partners: apps.filter { $0 != app }, paired: paired,
+                    partners: allowSplit ? apps.filter { $0 != app } : [], paired: paired,
                     pair: { choice in selectedApp = app; secondary = choice; showingAI = false; split = 0.5 })
                     .frame(width: w, height: h)
                     .background(Color(uiColor: .systemBackground))
@@ -919,7 +938,7 @@ struct DesktopView: View {
     private func open(_ app: String) {
         showingAI = false
         secondary = nil
-        if let old = selectedApp, old != app { cached = [old] }
+        if allowCache, let old = selectedApp, old != app { cached = [old] }
         cached.removeAll { $0 == app }
         if app != "Hand Control" { handTracking.stop() }
         recentApps.removeAll { $0 == app }
@@ -991,7 +1010,7 @@ struct DesktopView: View {
         }.buttonStyle(.plain)
     }
     private func icon(for app: String) -> String {
-        if let symbol = mapped(symbols)[app], !symbol.isEmpty { return symbol }
+        if allowIcons, let symbol = mapped(symbols)[app], !symbol.isEmpty { return symbol }
         if app == "AI Agent" { return "sparkles" }
         if app == "Clipboard" { return "doc.on.clipboard.fill" }
         if app == "Voice Control" { return "waveform" }
@@ -1161,8 +1180,10 @@ struct AppWindow: View {
                         .lineLimit(1)
                     Spacer(minLength: 8)
                     Menu {
+                        if !partners.isEmpty {
                         Menu("Split with") {
                             ForEach(partners, id: \.self) { partner in Button(partner) { pair(partner) } }
+                        }
                         }
                         if paired { Button("Keep only this app") { pair(nil) } }
                         Button("Minimise to Home", systemImage: "house") { onMinimize() }
@@ -1315,6 +1336,7 @@ struct AIAgentPanel: View {
     let onCommand: (String) -> Void
     @AppStorage("thompsonsAIEndpoint") private var endpoint = ""
     @AppStorage("thompsonsAgentVoiceRequest") private var voiceRequest = ""
+    @AppStorage("featureNotices") private var noticesEnabled = true
     @AppStorage("osNotices") private var notices = 0
     @AppStorage("thompsonsAIChatHistory") private var savedChatHistory = ""
     @AppStorage("thompsonsAIConversationActive") private var conversationActive = true
@@ -1399,7 +1421,7 @@ struct AIAgentPanel: View {
                 let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
                 if http.statusCode == 200, let answer = object?["reply"] as? String {
                     messages.append((answer, false))
-                    notices = min(99, notices + 1)
+                    if noticesEnabled { notices = min(99, notices + 1) }
                     connectionMessage = (object?["webSearch"] as? Bool == true) ? "Connected · web research used" : "Connected · ready"
                 } else {
                     messages.append(((object?["error"] as? String) ?? "The backend returned HTTP \(http.statusCode).", false))
@@ -2333,6 +2355,7 @@ private struct BrowserTab: Identifiable {
 }
 
 struct BrowserPanel: View {
+    @AppStorage("featureBrowser") private var advanced = true
     @AppStorage("thompsonsBrowserRequest") private var browserRequest = ""
     @AppStorage("browserMarks") private var marks = ""
     @AppStorage("browserVisits") private var history = ""
@@ -2358,23 +2381,25 @@ struct BrowserPanel: View {
         guard let i = tabs.firstIndex(where: { $0.id == id }), url.hasPrefix("https://") || url.hasPrefix("http://") else { return }
         tabs[i].url = url
         if i == index { address = url }
-        if !tabs[i].ephemeral && url.count <= 2048 {
+        if advanced && !tabs[i].ephemeral && url.count <= 2048 {
             history = ([url] + history.components(separatedBy: "\n").filter { !$0.isEmpty && $0 != url }).prefix(80).joined(separator: "\n")
         }
     }
     var body: some View {
         VStack(spacing: 6) {
             HStack {
+                if advanced {
                 Button { manager = true } label: {
                     Image(systemName: tabs[index].ephemeral ? "eye.slash" : "square.on.square")
                 }.accessibilityLabel("Tabs, bookmarks and history")
+                }
                 TextField("Address", text: $address).textInputAutocapitalization(.never).keyboardType(.URL)
                     .autocorrectionDisabled().textFieldStyle(.roundedBorder).submitLabel(.go).onSubmit { navigate(address) }
                 Button("Go") { navigate(address) }
             }.padding(.horizontal, 10).padding(.top, 6)
             if tabs[index].ephemeral { Text("Private tab · No saved history").font(.caption) }
             ZStack {
-                ForEach(tabs) { tab in
+                ForEach(advanced ? tabs : [tabs[index]]) { tab in
                     WebView(address: tab.url, reloadID: tab.request, ephemeral: tab.ephemeral, didVisit: { record(tab.id, url: $0) })
                         .opacity(tab.id == tabs[index].id ? 1 : 0)
                         .allowsHitTesting(tab.id == tabs[index].id)
@@ -2383,6 +2408,16 @@ struct BrowserPanel: View {
             }
         }
         .onChange(of: browserRequest, initial: true) { _, value in if !value.isEmpty { navigate(value); browserRequest = "" } }
+        .onChange(of: advanced) { _, enabled in
+            if !enabled {
+                manager = false
+                let current = tabs[index]
+                let remaining = tabs.filter { !$0.ephemeral }
+                index = remaining.firstIndex(where: { $0.id == current.id }) ?? 0
+                tabs = remaining.isEmpty ? [BrowserTab()] : remaining
+                address = tabs[index].url
+            }
+        }
         .sheet(isPresented: $manager) {
             NavigationStack {
                 List {
@@ -2670,6 +2705,7 @@ private struct DisplayMetrics: UIViewRepresentable {
 }
 
 struct SettingsPanel: View {
+    @State private var showFeatures = false
     @AppStorage("expandAppContent") private var expandAppContent = false
     @AppStorage("extendSide") private var extendSide = false
     @AppStorage("extendBottom") private var extendBottom = false
@@ -2688,6 +2724,16 @@ struct SettingsPanel: View {
 
     var body: some View {
         Form {
+            Section {
+                Button { showFeatures = true } label: {
+                    HStack {
+                        Label("Features", systemImage: "slider.horizontal.3")
+                        Spacer()
+                        Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                    }
+                }
+                .sheet(isPresented: $showFeatures) { FeatureControls() }
+            }
             Section("Display") {
                 Toggle("Full screen", isOn: $fullScreen)
                 Toggle("Extend app content", isOn: $expandAppContent)
@@ -2948,6 +2994,7 @@ private enum DeviceCheck {
 }
 
 private struct ProtectedDesktop: View {
+    @AppStorage("featureNotices") private var noticesEnabled = true
     @AppStorage("osNotices") private var notices = 0
     @AppStorage("osLock") var enabled = false
     @Environment(\.scenePhase) var phase
@@ -2966,7 +3013,7 @@ private struct ProtectedDesktop: View {
                             Text(tick.date, style: .time).font(.system(size: 54, weight: .bold))
                         }
                         Text("Thompsons OS")
-                        Text(notices > 0 ? "AI replies: \(notices) · Unlock to view" : "No new notifications").font(.footnote)
+                        Text(noticesEnabled && notices > 0 ? "AI replies: \(notices) · Unlock to view" : "No new notifications").font(.footnote)
                         Button("Unlock") {
                             Task {
                                 do { unlocked = try await DeviceCheck.verify() }
@@ -2994,6 +3041,8 @@ private struct PreferencesFile: FileDocument {
 }
 
 private struct DeviceTools: View {
+    @AppStorage("featureBackup") private var allowBackup = true
+    @AppStorage("featureMonitor") private var allowMonitor = true
     @AppStorage("osLock") var locked = false
     @AppStorage("autoDesktop") var desktop = false
     @AppStorage("quickAI") var quickAI = true
@@ -3004,7 +3053,7 @@ private struct DeviceTools: View {
     @State private var pending: [String: Any] = [:]
     @State private var confirm = false
     @State private var document = PreferencesFile(data: Data())
-    private let flags = ["quickAI","autoDesktop","homeWidget","thompsonsFullScreen","expandAppContent","extendSide","extendBottom","thompsonsShowClock","thompsonsReduceMotion","thompsonsHaptics","widgetLarge","widgetBelow"]
+    private let flags = ["featureSplit","featureFolders","featureIcons","featureCache","featureNotices","featureBrowser","featureMonitor","featureBackup","quickAI","autoDesktop","homeWidget","thompsonsFullScreen","expandAppContent","extendSide","extendBottom","thompsonsShowClock","thompsonsReduceMotion","thompsonsHaptics","widgetLarge","widgetBelow"]
     private let strings = ["thompsonsTheme","thompsonsWallpaper","thompsonsAppOrder","homeDockOrder","folderMap","iconMap","widgetKind"]
     private let numbers = ["homeColumns","interfacePercent","workspacePercent","homeIconScale"]
     private var keys: [String] { flags + strings + numbers }
@@ -3053,7 +3102,8 @@ private struct DeviceTools: View {
                 }
             }
             Text("App lock closes open sessions when you leave. Save work first.").font(.caption)
-            Button("System monitor") { monitor = true }.sheet(isPresented: $monitor) { NavigationStack { SystemReadout() } }
+            if allowMonitor { Button("System monitor") { monitor = true }.sheet(isPresented: $monitor) { NavigationStack { SystemReadout() } } }
+            if allowBackup {
             Button("Export layout and settings") {
                 let values = UserDefaults.standard.dictionaryRepresentation().filter { keys.contains($0.key) }
                 do {
@@ -3074,6 +3124,7 @@ private struct DeviceTools: View {
                         status = "Layout restored"
                     }
                 }
+            }
             if !status.isEmpty { Text(status).font(.caption) }
         }
     }
@@ -3095,5 +3146,95 @@ private struct SystemReadout: View {
         }.navigationTitle("System monitor")
         .onAppear { previous = UIDevice.current.isBatteryMonitoringEnabled; UIDevice.current.isBatteryMonitoringEnabled = true }
         .onDisappear { UIDevice.current.isBatteryMonitoringEnabled = previous }
+    }
+}
+
+private struct FeatureControls: View {
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage("featureSplit") private var split = true
+    @AppStorage("autoDesktop") private var desktop = false
+    @AppStorage("featureFolders") private var folders = true
+    @AppStorage("featureIcons") private var icons = true
+    @AppStorage("homeWidget") private var widget = true
+    @AppStorage("quickAI") private var quick = true
+    @AppStorage("featureNotices") private var alerts = true
+    @AppStorage("featureBrowser") private var browser = true
+    @AppStorage("featureMonitor") private var monitor = true
+    @AppStorage("featureBackup") private var backup = true
+    @AppStorage("featureCache") private var cache = true
+    @AppStorage("osLock") private var locked = false
+    @State private var verifying = false
+    @State private var failure = ""
+    @State private var confirm = false
+    @State private var target = false
+    private var switches: [Binding<Bool>] {
+        [$split,$desktop,$folders,$icons,$widget,$quick,$alerts,$browser,$monitor,$backup,$cache]
+    }
+    private func request(_ value: Bool) {
+        target = value
+        confirm = true
+    }
+    private func verify(_ value: Bool) {
+        guard !verifying else { return }
+        verifying = true
+        failure = ""
+        Task {
+            defer { verifying = false }
+            do {
+                if try await DeviceCheck.verify() { locked = value }
+                else { failure = "Device authentication unavailable." }
+            } catch { failure = error.localizedDescription }
+        }
+    }
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    HStack {
+                        Button("Enable all") { request(true) }.disabled(switches.allSatisfy { $0.wrappedValue })
+                        Spacer()
+                        Button("Disable all", role: .destructive) { request(false) }.disabled(!switches.contains { $0.wrappedValue })
+                    }.buttonStyle(.borderless)
+                } header: {
+                    Text("\(switches.filter { $0.wrappedValue }.count) of \(switches.count) enabled")
+                } footer: {
+                    Text("Changes save automatically. Bulk actions leave App Lock and display sizing unchanged.")
+                }
+                Section("Workspace") {
+                    Toggle("Split view", isOn: $split)
+                    Toggle("Desktop on wide screens", isOn: $desktop)
+                    Toggle("App folders", isOn: $folders)
+                    Toggle("Custom app symbols", isOn: $icons)
+                    Toggle("Home Screen widget", isOn: $widget)
+                }
+                Section("Apps") {
+                    Toggle("Floating AI shortcut", isOn: $quick)
+                    Toggle("AI reply notifications", isOn: $alerts)
+                    Toggle("Advanced browser", isOn: $browser)
+                    Text("Off uses a single page without recording new history. Private tabs close. Bookmarks and saved history stay on this device.").font(.caption)
+                }
+                Section("System") {
+                    Toggle("System monitor", isOn: $monitor)
+                    Toggle("Backup and restore", isOn: $backup)
+                    Toggle("Keep recent app in memory", isOn: $cache)
+                    Text("Turning off the cache can close unsaved work in inactive apps.").font(.caption)
+                }
+                Section("Security") {
+                    Toggle("App Lock", isOn: Binding(get: { locked }, set: verify)).disabled(verifying)
+                    Text("Requires device authentication to change. Locking closes open sessions when you leave.").font(.caption)
+                    if !failure.isEmpty { Text(failure).foregroundStyle(.red) }
+                }
+            }
+            .navigationTitle("Features")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .confirmationDialog(target ? "Enable all optional features?" : "Disable all optional features?", isPresented: $confirm, titleVisibility: .visible) {
+                Button(target ? "Enable all" : "Disable all", role: target ? nil : .destructive) {
+                    for setting in switches { setting.wrappedValue = target }
+                }
+            } message: {
+                Text(target ? "App Lock will stay unchanged." : "Split view and private tabs will close. Inactive apps may lose unsaved work. Saved layouts, bookmarks and App Lock will stay intact.")
+            }
+        }
     }
 }
