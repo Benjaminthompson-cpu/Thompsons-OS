@@ -2090,8 +2090,8 @@ struct WebView: UIViewRepresentable {
 }
 
 struct YouTubePanel: View {
-    @State private var address = "https://m.youtube.com"
-    @State private var loadedAddress = "https://m.youtube.com"
+    @State private var address = "https://www.youtube.com"
+    @State private var loadedAddress = "https://www.youtube.com"
     @State private var reloadID = UUID()
 
     var body: some View {
