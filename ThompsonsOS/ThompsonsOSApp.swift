@@ -33,6 +33,15 @@ private extension EnvironmentValues {
 }
 
 private struct ScaledDesktop: View {
+    @AppStorage("extendSide") private var extendSide = false
+    @AppStorage("extendBottom") private var extendBottom = false
+    @AppStorage("thompsonsFullScreen") private var fullScreen = true
+    private var expandedEdges: Edge.Set {
+        var edges: Edge.Set = []
+        if fullScreen && extendSide { edges.insert(.trailing) }
+        if fullScreen && extendBottom { edges.insert(.bottom) }
+        return edges
+    }
     @AppStorage("workspacePercent") private var resolution = 100
     @AppStorage("interfacePercent") private var zoom = 100
 
@@ -50,6 +59,7 @@ private struct ScaledDesktop: View {
                 .scaleEffect(1 / factor, anchor: .topLeading)
                 .frame(width: width, height: height, alignment: .topLeading)
         }
+        .ignoresSafeArea(.container, edges: expandedEdges)
     }
 }
 
@@ -2394,6 +2404,8 @@ private struct DisplayMetrics: UIViewRepresentable {
 }
 
 struct SettingsPanel: View {
+    @AppStorage("extendSide") private var extendSide = false
+    @AppStorage("extendBottom") private var extendBottom = false
     @AppStorage("thompsonsFullScreen") private var fullScreen = true
     @AppStorage("workspacePercent") private var resolution = 100
     @AppStorage("interfacePercent") private var zoom = 100
@@ -2411,7 +2423,15 @@ struct SettingsPanel: View {
         Form {
             Section("Display") {
                 Toggle("Full screen", isOn: $fullScreen)
+                if fullScreen {
+                    Toggle("Extend to right edge", isOn: $extendSide)
+                    Toggle("Extend to bottom edge", isOn: $extendBottom)
+                    Text("Uses space under system controls inside this window. Turn off an edge if it covers buttons.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Button("Reset display settings") {
+                    extendSide = false
+                    extendBottom = false
                     zoom = 100
                     resolution = 100
                     fullScreen = true
