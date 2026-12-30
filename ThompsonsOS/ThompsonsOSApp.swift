@@ -254,6 +254,12 @@ struct DesktopView: View {
             }
             }
             if handTracking.isRunning {
+                VStack(alignment: .trailing, spacing: 8) {
+                    HandCameraPreview(session: handTracking.captureSession)
+                        .frame(width: 132, height: 82).clipShape(RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.45), lineWidth: 1))
+                    Text("HAND CONTROL ACTIVE").font(.system(size: 8, weight: .bold, design: .rounded)).tracking(1)
+                }.padding(.top, 12).padding(.trailing, 12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).allowsHitTesting(false).zIndex(39)
                 GeometryReader { pointerGeometry in
                     Circle().fill(Color.cyan.opacity(0.22)).frame(width: 42, height: 42)
                         .overlay(Circle().stroke(.white, lineWidth: 2).padding(5))
@@ -264,6 +270,12 @@ struct DesktopView: View {
             }
         }
         .ignoresSafeArea()
+        .onChange(of: handTracking.isRunning) { _, running in
+            if running && selectedApp == "Hand Control" {
+                minimizedApps.insert("Hand Control")
+                selectedApp = nil
+            }
+        }
         .onChange(of: handTracking.gestureSequence) { _, _ in
             if handTracking.lastGesture == .openPalm {
                 selectedApp = nil; minimizedApps.removeAll(); showLauncher = false; showQuickPanel = false; showNotifications = false
@@ -829,7 +841,7 @@ final class HandTrackingManager: NSObject, ObservableObject, AVCaptureVideoDataO
                     // On iPhone Duo, the virtual front camera automatically follows the display
                     // hosting the app: outer camera on the outer display, inner camera on the inner display.
                     let discovery = AVCaptureDevice.DiscoverySession(
-                        deviceTypes: [.builtInWideAngleCamera, .builtInUltraWideCamera],
+                        deviceTypes: [.builtInWideAngleCamera, .builtInUltraWideCamera, .builtInTrueDepthCamera],
                         mediaType: .video,
                         position: .front
                     )
