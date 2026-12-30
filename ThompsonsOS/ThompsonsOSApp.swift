@@ -61,6 +61,7 @@ struct DesktopView: View {
     }
     private func minimizeApp() {
         guard let app = selectedApp else { return }
+        handTracking.stop()
         animate {
             minimizedApps.insert(app)
             selectedApp = nil
@@ -68,6 +69,7 @@ struct DesktopView: View {
         isWindowMaximized = true
     }
     private func closeApp() {
+        handTracking.stop()
         if let app = selectedApp { minimizedApps.remove(app) }
         if reduceMotion { selectedApp = nil }
         else { withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { selectedApp = nil } }
@@ -394,6 +396,7 @@ struct DesktopView: View {
         if orderedApps.indices.contains(index) { open(orderedApps[index]) }
     }
     private func open(_ app: String) {
+        if app != "Hand Control" { handTracking.stop() }
         recentApps.removeAll { $0 == app }
         recentApps.insert(app, at: 0)
         minimizedApps.remove(app)
@@ -668,7 +671,7 @@ final class VoiceCommandRecognizer: ObservableObject {
     private var task: SFSpeechRecognitionTask?
     var onFinalTranscript: ((String) -> Void)?
 
-    func start() {
+    @MainActor func start() {
         guard !isListening else { return }
         status = "Requesting permissions…"
         SFSpeechRecognizer.requestAuthorization { [weak self] speechStatus in
@@ -724,7 +727,7 @@ final class VoiceCommandRecognizer: ObservableObject {
         }
     }
 
-    func stop() {
+    @MainActor func stop() {
         if audioEngine.isRunning { audioEngine.stop(); audioEngine.inputNode.removeTap(onBus: 0) }
         request?.endAudio(); task?.cancel()
         request = nil; task = nil; isListening = false
@@ -737,7 +740,7 @@ final class VoiceCommandRecognizer: ObservableObject {
 struct VoiceControlPanel: View {
     let onCommand: (String) -> Void
     @StateObject private var speech = VoiceCommandRecognizer()
-    private let examples = ["Open Files", "Open YouTube", "Go home", "Show notifications", "Open Widgets", "Lock vault", "Close app"]
+    private let examples = ["Open Files", "Open YouTube", "Open Hand Control", "Stop hand tracking", "Go home", "Show notifications", "Lock vault", "Close app"]
     var body: some View {
         ScrollView {
             VStack(spacing: 18) {
@@ -776,7 +779,6 @@ struct VoiceControlPanel: View {
 }
 
 
-@MainActor
 final class HandTrackingManager: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     enum Gesture { case pinch, openPalm }
     @Published var isRunning = false
@@ -816,7 +818,7 @@ final class HandTrackingManager: NSObject, ObservableObject, AVCaptureVideoDataO
         }
     }
 
-    private func configureAndStart() {
+    @MainActor private func configureAndStart() {
         status = "Starting camera…"
         sessionQueue.async { [weak self] in
             guard let self else { return }
