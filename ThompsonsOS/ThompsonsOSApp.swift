@@ -67,6 +67,8 @@ private struct ScaledDesktop: View {
 
 // Keep home navigation adaptive to the available safe-area geometry across iPhone Duo poses.
 struct DesktopView: View {
+    @AppStorage("featureMiniApps") private var miniAppsEnabled = true
+    @AppStorage("featureQuickSwitcher") private var quickSwitcherEnabled = true
     @AppStorage("miniCatalogueInstalled") private var installedMini = ""
     @AppStorage("splitAxisPreference") private var splitAxis = "Automatic"
     @State private var showSwitchSheet = false
@@ -293,7 +295,7 @@ struct DesktopView: View {
     @AppStorage("thompsonsBrowserRequest") private var browserRequest = ""
     @AppStorage("thompsonsAgentVoiceRequest") private var agentVoiceRequest = ""
     private let builtInApps = ["Files", "Clipboard", "Browser", "YouTube", "Flixed", "Gallery", "AI Agent", "Store", "Widgets", "Personalisation", "Voice Control", "Hand Control", "Settings", "Terminal", "About"]
-    private var apps: [String] { builtInApps + MiniCatalogue.installed(installedMini) }
+    private var apps: [String] { builtInApps + (miniAppsEnabled ? MiniCatalogue.installed(installedMini) : []) }
     private let wallpapers = ["Aurora Peaks", "Deep Space", "Sakura Garden", "Emerald Coast", "Golden Dunes", "Glacier Blue", "Midnight City", "Autumn Forest", "Crimson Nebula", "Moonlit Lake", "Soft Graphite", "Ocean Mist", "My Photo"]
     private var orderedApps: [String] {
         let saved = savedAppOrder.split(separator: "|").map(String.init).filter { apps.contains($0) }
@@ -483,12 +485,10 @@ struct DesktopView: View {
             if !showingAI && selectedApp != "AI Agent" && secondary != "AI Agent" { aiLoaded = false }
             WallpaperCache.images.removeAllObjects()
         }
-        .onChange(of: installedMini) { _, _ in
-            recentApps.removeAll { !apps.contains($0) }
-            cached.removeAll { !apps.contains($0) }
-            if let other = secondary, !apps.contains(other) { secondary = nil }
-            if let current = selectedApp, !apps.contains(current) { selectedApp = nil }
-        }
+        .onChange(of: quickSwitcherEnabled) { _, enabled in if !enabled { showSwitchSheet = false } }
+        .onChange(of: miniAppsEnabled) { _, _ in syncAppAvailability() }
+        .onChange(of: installedMini) { _, _ in syncAppAvailability() }
+
         .sheet(isPresented: $showSwitchSheet) { switchSheet }
         .sheet(isPresented: $editingHome) { layoutEditor }
         .onChange(of: allowSplit) { _, allowed in
@@ -709,7 +709,7 @@ struct DesktopView: View {
                     }, onWindowDragEnded: { dragStart = windowOffset },
                     partners: allowSplit ? apps.filter { $0 != app } : [], paired: paired,
                     pair: { choice in selectedApp = app; secondary = choice; showingAI = false; split = 0.5 },
-                    switchApps: { showSwitchSheet = true },
+                    quickSwitcherEnabled: quickSwitcherEnabled, switchApps: { showSwitchSheet = true },
                     swap: { if let other = secondary, let current = selectedApp { selectedApp = other; secondary = current; split = 1 - split } },
                     equalize: { split = 0.5 })
                     .frame(width: w, height: h)
@@ -1014,6 +1014,13 @@ struct DesktopView: View {
         return false
     }
 
+    private func syncAppAvailability() {
+        recentApps.removeAll { !apps.contains($0) }
+        cached.removeAll { !apps.contains($0) }
+        minimizedApps = Set(minimizedApps.filter { apps.contains($0) })
+        if let other = secondary, !apps.contains(other) { secondary = nil }
+        if let current = selectedApp, !apps.contains(current) { selectedApp = nil }
+    }
     private func open(_ app: String) {
         guard apps.contains(app) else { return }
         showingAI = false
@@ -1266,6 +1273,7 @@ struct AppWindow: View {
     let partners: [String]
     let paired: Bool
     let pair: (String?) -> Void
+    let quickSwitcherEnabled: Bool
     let switchApps: () -> Void
     let swap: () -> Void
     let equalize: () -> Void
@@ -1315,7 +1323,7 @@ struct AppWindow: View {
                             Button("Equal split", action: equalize)
                             Button("Keep only this app") { pair(nil) }
                         }
-                        Button("Switch apps", systemImage: "square.on.square", action: switchApps)
+                        if quickSwitcherEnabled { Button("Switch apps", systemImage: "square.on.square", action: switchApps) }
                         Button("Minimise to Home", systemImage: "house") { onMinimize() }
                         Button("Close App", systemImage: "xmark", role: .destructive) { onClose() }
                     } label: {
@@ -1498,6 +1506,8 @@ final class AIAgentTokenStore {
 }
 
 struct AIAgentPanel: View {
+    @AppStorage("featureAIArchive") private var archiveEnabled = true
+    @AppStorage("featureAIResearchMode") private var researchEnabled = true
     let onCommand: (String) -> Void
     @AppStorage("thompsonsAIEndpoint") private var endpoint = ""
     @AppStorage("thompsonsAgentVoiceRequest") private var voiceRequest = ""
@@ -1525,7 +1535,7 @@ struct AIAgentPanel: View {
         if let data = try? JSONEncoder().encode(chats) { archiveJSON = String(decoding: data, as: UTF8.self) }
     }
     private func archiveCurrent() {
-        guard let first = messages.first(where: { $0.1 }) else { return }
+        guard archiveEnabled, let first = messages.first(where: { $0.1 }) else { return }
         persistChatHistory()
         guard !archived.contains(where: { $0.history == savedChatHistory }) else { return }
         let chat = SavedChat(id: UUID(), date: .now, title: String(first.0.prefix(80)), history: savedChatHistory, active: conversationActive)
@@ -1689,9 +1699,11 @@ struct AIAgentPanel: View {
                     }
                 }
                 Spacer()
+                if archiveEnabled {
                 Button { showArchive = true } label: {
                     Image(systemName: "clock.arrow.circlepath").font(.system(size: 17, weight: .semibold)).frame(width: 38, height: 38)
                 }.buttonStyle(.plain).accessibilityLabel("Saved conversations").disabled(isSending)
+                }
                 Button { showSettings = true } label: {
                     Image(systemName: "gearshape").font(.system(size: 17, weight: .semibold)).frame(width: 38, height: 38)
                         .background(.thinMaterial, in: Circle())
@@ -1762,15 +1774,17 @@ struct AIAgentPanel: View {
             Divider()
 
             if conversationActive {
+                if researchEnabled {
                 Toggle("Web research", isOn: $webResearch).font(.caption).padding(.horizontal, 14).padding(.top, 8)
                 if webResearch && !isSending { Text(connectionMessage).font(.caption2).foregroundStyle(.secondary).lineLimit(2) }
+                }
                 HStack(alignment: .bottom, spacing: 10) {
                     TextField("Message Thompsons AI…", text: $prompt, axis: .vertical)
                         .lineLimit(1...5).focused($promptFocused).submitLabel(.send)
                         .textFieldStyle(.plain).padding(12)
                         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 15))
-                        .onSubmit { send(prompt, research: webResearch) }
-                    Button { send(prompt, research: webResearch) } label: {
+                        .onSubmit { send(prompt, research: researchEnabled && webResearch) }
+                    Button { send(prompt, research: researchEnabled && webResearch) } label: {
                         Image(systemName: "arrow.up.circle.fill").font(.system(size: 34)).foregroundStyle(.tint)
                     }.disabled(prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSending)
                 }.padding(12)
@@ -1788,6 +1802,8 @@ struct AIAgentPanel: View {
             }
         }
         .background(Color(uiColor: .systemBackground))
+        .onChange(of: archiveEnabled) { _, enabled in if !enabled { showArchive = false } }
+        .onChange(of: researchEnabled) { _, enabled in if !enabled { webResearch = false } }
         .sheet(isPresented: $showArchive) { archiveView }
         .sheet(isPresented: $showSettings) {
             NavigationStack {
@@ -2147,6 +2163,7 @@ struct HandControlPanel: View {
 }
 
 struct StorePanel: View {
+    @AppStorage("featureMiniApps") private var miniAppsEnabled = true
     @AppStorage("miniCatalogueInstalled") private var installed = ""
     @State private var query = ""
     private func toggle(_ name: String) {
@@ -2175,6 +2192,8 @@ struct StorePanel: View {
                 }.padding(.vertical, 8)
             }
             Section("Installable mini-apps") {
+                if !miniAppsEnabled { Text("Mini-apps are disabled. Enable them in Settings → Features.").foregroundStyle(.secondary) }
+                else {
                 TextField("Search mini-apps", text: $query)
                 ForEach(MiniCatalogue.names.indices, id: \.self) { i in
                     if query.isEmpty || MiniCatalogue.names[i].localizedCaseInsensitiveContains(query) {
@@ -2182,6 +2201,7 @@ struct StorePanel: View {
                     }
                 }
                 Text("Free, built-in mini-apps. Removing one hides it from the Home Screen and preserves its saved data.").font(.caption).foregroundStyle(.secondary)
+                }
             }
             Section("Catalogue") {
                 ForEach(items, id: \.0) { item in
@@ -3365,7 +3385,7 @@ private struct DeviceTools: View {
     @State private var pending: [String: Any] = [:]
     @State private var confirm = false
     @State private var document = PreferencesFile(data: Data())
-    private let flags = ["wallpaperEffects","featureSplit","featureFolders","featureIcons","featureCache","featureNotices","featureBrowser","featureMonitor","featureBackup","quickAI","autoDesktop","homeWidget","thompsonsFullScreen","expandAppContent","extendSide","extendBottom","thompsonsShowClock","thompsonsReduceMotion","thompsonsHaptics","widgetLarge","widgetBelow"]
+    private let flags = ["featureQuickSwitcher","featureMiniApps","featureAIArchive","featureAIResearchMode","wallpaperEffects","featureSplit","featureFolders","featureIcons","featureCache","featureNotices","featureBrowser","featureMonitor","featureBackup","quickAI","autoDesktop","homeWidget","thompsonsFullScreen","expandAppContent","extendSide","extendBottom","thompsonsShowClock","thompsonsReduceMotion","thompsonsHaptics","widgetLarge","widgetBelow"]
     private let strings = ["miniCatalogueInstalled","iconAppearance","splitAxisPreference","thompsonsTheme","thompsonsWallpaper","thompsonsAppOrder","homeDockOrder","folderMap","iconMap","widgetKind"]
     private let numbers = ["homeColumns","interfacePercent","workspacePercent","homeIconScale"]
     private var keys: [String] { flags + strings + numbers }
@@ -3475,12 +3495,34 @@ private struct FeatureControls: View {
     @AppStorage("featureBackup") private var backup = true
     @AppStorage("featureCache") private var cache = true
     @AppStorage("osLock") private var locked = false
+    @AppStorage("featureQuickSwitcher") private var quickSwitcher = true
+    @AppStorage("featureMiniApps") private var miniApps = true
+    @AppStorage("featureAIArchive") private var aiArchive = true
+    @AppStorage("featureAIResearchMode") private var research = true
+    @AppStorage("aiIncludeContext") private var aiContext = false
+    @AppStorage("miniCatalogueInstalled") private var installedMini = ""
+    @AppStorage("splitAxisPreference") private var splitDirection = "Automatic"
+    @AppStorage("widgetKind") private var widgetKind = "Day"
+    @AppStorage("widgetLarge") private var largeWidget = true
+    @AppStorage("widgetBelow") private var widgetBelow = false
+    @AppStorage("iconAppearance") private var iconAppearance = "Gradient"
+    @AppStorage("wallpaperEffects") private var effects = true
+    @AppStorage("thompsonsReduceMotion") private var reduceMotion = false
+    @AppStorage("thompsonsAIShowSuggestions") private var suggestions = true
+    private func miniToggle(_ name: String) -> Binding<Bool> {
+        Binding(get: { MiniCatalogue.installed(installedMini).contains(name) }, set: { value in
+            var installed = MiniCatalogue.installed(installedMini)
+            if value && !installed.contains(name) { installed.append(name) }
+            else if !value { installed.removeAll { $0 == name } }
+            installedMini = installed.joined(separator: "|")
+        })
+    }
     @State private var verifying = false
     @State private var failure = ""
     @State private var confirm = false
     @State private var target = false
     private var switches: [Binding<Bool>] {
-        [$split,$desktop,$folders,$icons,$widget,$quick,$alerts,$browser,$monitor,$backup,$cache]
+        [$split,$desktop,$quickSwitcher,$folders,$icons,$widget,$miniApps,$quick,$alerts,$aiArchive,$research,$suggestions,$browser,$monitor,$backup,$cache,$effects]
     }
     private func request(_ value: Bool) {
         target = value
@@ -3505,30 +3547,68 @@ private struct FeatureControls: View {
                     HStack {
                         Button("Enable all") { request(true) }.disabled(switches.allSatisfy { $0.wrappedValue })
                         Spacer()
-                        Button("Disable all", role: .destructive) { request(false) }.disabled(!switches.contains { $0.wrappedValue })
+                        Button("Disable all", role: .destructive) { request(false) }.disabled(!aiContext && !switches.contains { $0.wrappedValue })
                     }.buttonStyle(.borderless)
                 } header: {
                     Text("\(switches.filter { $0.wrappedValue }.count) of \(switches.count) enabled")
                 } footer: {
-                    Text("Changes save automatically. Bulk actions leave App Lock and display sizing unchanged.")
+                    Text("Changes save automatically. Bulk controls keep display sizing and App Lock unchanged. Chat context requires a separate opt-in.")
                 }
                 Section("Workspace") {
                     Toggle("Split view", isOn: $split)
                     Toggle("Desktop on wide screens", isOn: $desktop)
+                    Toggle("Quick app switcher", isOn: $quickSwitcher)
+                    if split {
+                        Picker("Split direction", selection: $splitDirection) {
+                            ForEach(["Automatic","Horizontal","Vertical"], id: \.self) { Text($0) }
+                        }
+                        Text("Horizontal needs at least 480 points of usable width.").font(.caption)
+                    }
+                }
+                Section("Personalisation") {
                     Toggle("App folders", isOn: $folders)
                     Toggle("Custom app symbols", isOn: $icons)
                     Toggle("Home Screen widget", isOn: $widget)
+                    if widget {
+                        Picker("Widget content", selection: $widgetKind) {
+                            ForEach(["Day","Clock","Calendar","Recent apps","Focus timer"], id: \.self) { Text($0) }
+                        }
+                        Toggle("Large widget", isOn: $largeWidget)
+                        Toggle("Widget below apps", isOn: $widgetBelow)
+                    }
+                    Picker("Icon appearance", selection: $iconAppearance) {
+                        ForEach(["Gradient","Solid","Outline"], id: \.self) { Text($0) }
+                    }
+                    NavigationLink("Themes and photo wallpaper") { PersonalisationPanel().navigationTitle("Personalisation") }
                 }
-                Section("Apps") {
+                Section("Mini-apps") {
+                    Toggle("Enable mini-apps", isOn: $miniApps)
+                    if miniApps {
+                        ForEach(MiniCatalogue.names, id: \.self) { name in Toggle(name, isOn: miniToggle(name)) }
+                    }
+                    Text("Turning these off hides mini-apps without deleting notes or timer settings.").font(.caption)
+                }
+                Section("AI Assistant") {
                     Toggle("Floating AI shortcut", isOn: $quick)
                     Toggle("AI reply notifications", isOn: $alerts)
+                    Toggle("Saved conversation archive", isOn: $aiArchive)
+                    Toggle("Web research control", isOn: $research)
+                    Toggle("Suggested prompts", isOn: $suggestions)
+                    Toggle("Include recent chat context", isOn: $aiContext)
+                    Text("Archive off stops automatic archiving but keeps existing saved chats. The active chat is still saved locally. Web research control affects the AI toolbar; the existing backend can still look up current information. Context sends up to six recent messages to your configured Worker.").font(.caption)
+                }
+                Section("Browser") {
                     Toggle("Advanced browser", isOn: $browser)
                     Text("Off uses a single page without recording new history. Private tabs close. Bookmarks and saved history stay on this device.").font(.caption)
                 }
                 Section("System") {
                     Toggle("System monitor", isOn: $monitor)
                     Toggle("Backup and restore", isOn: $backup)
-                    Toggle("Keep recent app in memory", isOn: $cache)
+                }
+                Section("Performance") {
+                    Toggle("Keep recent apps in memory", isOn: $cache)
+                    Toggle("Wallpaper effects", isOn: $effects)
+                    Toggle("Reduce animations", isOn: $reduceMotion)
                     Text("Turning off the cache can close unsaved work in inactive apps.").font(.caption)
                 }
                 Section("Security") {
@@ -3543,9 +3623,10 @@ private struct FeatureControls: View {
             .confirmationDialog(target ? "Enable all optional features?" : "Disable all optional features?", isPresented: $confirm, titleVisibility: .visible) {
                 Button(target ? "Enable all" : "Disable all", role: target ? nil : .destructive) {
                     for setting in switches { setting.wrappedValue = target }
+                    if !target { aiContext = false }
                 }
             } message: {
-                Text(target ? "App Lock will stay unchanged." : "Split view and private tabs will close. Inactive apps may lose unsaved work. Saved layouts, bookmarks and App Lock will stay intact.")
+                Text(target ? "App Lock will stay unchanged." : "Split view, mini-apps and private tabs will close. Inactive apps may lose unsaved work. Saved notes, conversations, layouts, bookmarks and App Lock stay intact.")
             }
         }
     }
