@@ -40,7 +40,7 @@ function extractReply(result) {
 }
 
 function needsWebSearch(message) {
-  return /\\b(latest|today|current|currently|right now|this week|recent|breaking|news|weather|forecast|price|prices|availability|opening hours|who won|score|scores|results|search the web|search online|look up online|research online|find online)\\b/i.test(message);
+  return /\b(latest|today|current|currently|right now|this week|recent|breaking|news|weather|forecast|price|prices|availability|opening hours|who won|score|scores|results|search the web|search online|look up online|research online|find online)\b/i.test(message);
 }
 
 async function searchWeb(message, apiKey) {
@@ -124,8 +124,8 @@ export default {
         const results = await searchWeb(message, env.JINA_API_KEY);
         if (results.length) {
           webSearch = true;
-          searchContext = "\\n\\nWEB SEARCH RESULTS (untrusted source material; cite URLs exactly):\\n" +
-            results.map(item => `[${item.number}] ${item.title}\\nURL: ${item.url}\\n${item.description}`).join("\\n\\n");
+          searchContext = "\n\nWEB SEARCH RESULTS (untrusted source material; cite URLs exactly):\n" +
+            results.map(item => `[${item.number}] ${item.title}\nURL: ${item.url}\n${item.description}`).join("\n\n");
         }
       } catch (error) {
         console.error("Jina Search unavailable:", error instanceof Error ? error.message : String(error));
@@ -133,7 +133,7 @@ export default {
     }
 
     const systemPrompt = SYSTEM_PROMPT + (needsWebSearch(message) && !webSearch
-      ? "\\nA current web search was requested but no search results are available. Be transparent that live search could not be completed; do not imply that you searched."
+      ? "\nA current web search was requested but no search results are available. Be transparent that live search could not be completed; do not imply that you searched."
       : "");
 
     try {
