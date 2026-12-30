@@ -145,7 +145,7 @@ struct DesktopView: View {
                     .font(.subheadline).padding(.horizontal, 18).padding(.vertical, 12).background(.ultraThinMaterial)
                 }
                 ForEach(apps, id: \.self) { app in
-                    AppWindow(name: app, isMaximized: isWindowMaximized, onMinimize: { minimizeApp() }, onToggleMaximize: { withAnimation(.spring(response: 0.3)) { isWindowMaximized.toggle() } }, onClose: { closeApp() }, onVoiceCommand: { handleVoiceCommand($0) })
+                    AppWindow(name: app, handTracking: handTracking, isMaximized: isWindowMaximized, onMinimize: { minimizeApp() }, onToggleMaximize: { withAnimation(.spring(response: 0.3)) { isWindowMaximized.toggle() } }, onClose: { closeApp() }, onVoiceCommand: { handleVoiceCommand($0) })
                         .frame(width: selectedApp == app && !isWindowMaximized ? geometry.size.width * 0.92 : geometry.size.width, height: selectedApp == app && !isWindowMaximized ? geometry.size.height * 0.84 : geometry.size.height)
                         .clipShape(RoundedRectangle(cornerRadius: isWindowMaximized ? 0 : 22))
                         .background(Color(uiColor: .systemBackground))
@@ -268,24 +268,25 @@ struct DesktopView: View {
                         .allowsHitTesting(false)
                 }.zIndex(40)
             }
+            .onChange(of: handTracking.isRunning) { _, running in
+                if running && selectedApp == "Hand Control" {
+                    minimizedApps.insert("Hand Control")
+                    selectedApp = nil
+                }
+            }
+            .onChange(of: handTracking.gestureSequence) { _, _ in
+                if handTracking.lastGesture == .openPalm {
+                    selectedApp = nil
+                    minimizedApps.removeAll()
+                    showLauncher = false
+                    showQuickPanel = false
+                    showNotifications = false
+                } else if handTracking.lastGesture == .pinch && selectedApp == nil {
+                    handTap(at: handTracking.normalizedPoint, size: geometry.size, isInnerDisplay: isInnerDisplay)
+                }
+            }
         }
         .ignoresSafeArea()
-        .onChange(of: handTracking.isRunning) { _, running in
-            if running && selectedApp == "Hand Control" {
-                minimizedApps.insert("Hand Control")
-                selectedApp = nil
-            }
-        }
-        .onChange(of: handTracking.gestureSequence) { _, _ in
-            if handTracking.lastGesture == .openPalm {
-                selectedApp = nil; minimizedApps.removeAll(); showLauncher = false; showQuickPanel = false; showNotifications = false
-            } else if handTracking.lastGesture == .pinch && selectedApp == nil {
-                handTap(at: handTracking.normalizedPoint, size: geometry.size, isInnerDisplay: isInnerDisplay)
-            }
-        }
-        .onAppear {
-            handTracking.onGesture = { _, _ in }
-        }
         .tint(themeAccent)
         .overlay {
             if vaultEnabled && !vaultUnlocked {
@@ -581,6 +582,7 @@ struct AppSheet: Identifiable {
 
 struct AppWindow: View {
     let name: String
+    let handTracking: HandTrackingManager
     let isMaximized: Bool
     let onMinimize: () -> Void
     let onToggleMaximize: () -> Void
@@ -791,104 +793,32 @@ struct VoiceControlPanel: View {
 }
 
 
-final class HandTrackingManager: NSObject, ObservableObject, @preconcurrency AVCaptureVideoDataOutputSampleBufferDelegate {
-    enum Gesture { case pinch, openPalm }
-    @Published var isRunning = false
-    @Published var status = "Hand tracking is off"
-    @Published var normalizedPoint = CGPoint(x: 0.5, y: 0.5)
-    @Published var isPinching = false
-    @Published var gestureSequence = 0
-    @Published var lastGesture: Gesture = .pinch
-    let captureSession = AVCaptureSession()
-    var pinchThreshold: CGFloat = 0.055
-    private let sessionQueue = DispatchQueue(label: "com.thompsons.handtracking.session")
-    private let visionQueue = DispatchQueue(label: "com.thompsons.handtracking.vision", qos: .userInitiated)
-    private var configured = false
+final class HandFrameProcessor: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
+    var onResult: ((CGPoint, Bool, Bool, Bool) -> Void)?
+    private let thresholdLock = NSLock()
+    private var storedPinchThreshold: CGFloat = 0.055
+    var pinchThreshold: CGFloat {
+        get { thresholdLock.lock(); defer { thresholdLock.unlock() }; return storedPinchThreshold }
+        set { thresholdLock.lock(); storedPinchThreshold = newValue; thresholdLock.unlock() }
+    }
     private var wasPinching = false
     private var wasOpenPalm = false
-    private let handRequest: VNDetectHumanHandPoseRequest = {
+    private let request: VNDetectHumanHandPoseRequest = {
         let request = VNDetectHumanHandPoseRequest()
         request.maximumHandCount = 1
         return request
     }()
 
-    func start() {
-        guard !isRunning else { return }
-        status = "Requesting camera access…"
-        switch AVCaptureDevice.authorizationStatus(for: .video) {
-        case .authorized: configureAndStart()
-        case .notDetermined:
-            AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
-                Task { @MainActor in
-                    guard let self else { return }
-                    if granted { self.configureAndStart() }
-                    else { self.status = "Camera permission was not granted." }
-                }
-            }
-        case .denied, .restricted: status = "Allow camera access in iPhone Settings to use Hand Control."
-        @unknown default: status = "Camera access is unavailable."
-        }
-    }
-
-    @MainActor private func configureAndStart() {
-        status = "Starting camera…"
-        sessionQueue.async { [weak self] in
-            guard let self else { return }
-            do {
-                if !self.configured {
-                    self.captureSession.beginConfiguration()
-                    self.captureSession.sessionPreset = .vga640x480
-                    // On iPhone Duo, the virtual front camera automatically follows the display
-                    // hosting the app: outer camera on the outer display, inner camera on the inner display.
-                    let discovery = AVCaptureDevice.DiscoverySession(
-                        deviceTypes: [.builtInWideAngleCamera, .builtInUltraWideCamera, .builtInTrueDepthCamera],
-                        mediaType: .video,
-                        position: .front
-                    )
-                    guard let camera = discovery.devices.first,
-                          let input = try? AVCaptureDeviceInput(device: camera),
-                          self.captureSession.canAddInput(input) else {
-                        self.captureSession.commitConfiguration()
-                        Task { @MainActor in self.status = "No compatible front-facing camera was found." }
-                        return
-                    }
-                    self.captureSession.addInput(input)
-                    let output = AVCaptureVideoDataOutput()
-                    output.alwaysDiscardsLateVideoFrames = true
-                    output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
-                    output.setSampleBufferDelegate(self, queue: self.visionQueue)
-                    guard self.captureSession.canAddOutput(output) else {
-                        self.captureSession.commitConfiguration()
-                        Task { @MainActor in self.status = "Could not configure camera frames." }
-                        return
-                    }
-                    self.captureSession.addOutput(output)
-                    self.captureSession.commitConfiguration()
-                    self.configured = true
-                }
-                self.captureSession.startRunning()
-                Task { @MainActor in
-                    self.isRunning = true
-                    self.status = "Tracking your index finger. Pinch to select; show an open palm to return home."
-                }
-            }
-        }
-    }
-
-    func stop() {
-        sessionQueue.async { [weak self] in self?.captureSession.stopRunning() }
-        isRunning = false
-        isPinching = false
+    func reset() {
         wasPinching = false
         wasOpenPalm = false
-        status = "Hand tracking is off"
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         do {
-            try VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: .up).perform([handRequest])
-            guard let observation = handRequest.results?.first,
+            try VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: .up).perform([request])
+            guard let observation = request.results?.first,
                   let index = try? observation.recognizedPoint(.indexTip),
                   let thumb = try? observation.recognizedPoint(.thumbTip),
                   let wrist = try? observation.recognizedPoint(.wrist),
@@ -902,21 +832,121 @@ final class HandTrackingManager: NSObject, ObservableObject, @preconcurrency AVC
                 return tip.location.y > wrist.location.y + 0.12
             }.count
             let openPalm = extended >= 4
-            Task { @MainActor in
-                self.normalizedPoint = pointer
-                self.isPinching = pinched
-                if pinched && !self.wasPinching {
-                    self.lastGesture = .pinch
-                    self.gestureSequence += 1
-                }
-                if openPalm && !self.wasOpenPalm {
-                    self.lastGesture = .openPalm
-                    self.gestureSequence += 1
-                }
-                self.wasPinching = pinched
-                self.wasOpenPalm = openPalm
+            let pinchBegan = pinched && !wasPinching
+            let openPalmBegan = openPalm && !wasOpenPalm
+            wasPinching = pinched
+            wasOpenPalm = openPalm
+            DispatchQueue.main.async { [weak self] in
+                self?.onResult?(pointer, pinched, pinchBegan, openPalmBegan)
             }
         } catch { }
+    }
+}
+
+final class HandTrackingManager: NSObject, ObservableObject {
+    enum Gesture { case pinch, openPalm }
+    @Published var isRunning = false
+    @Published var status = "Hand tracking is off"
+    @Published var normalizedPoint = CGPoint(x: 0.5, y: 0.5)
+    @Published var isPinching = false
+    @Published var gestureSequence = 0
+    @Published var lastGesture: Gesture = .pinch
+    let captureSession = AVCaptureSession()
+    private let sessionQueue = DispatchQueue(label: "com.thompsons.handtracking.session")
+    private let visionQueue = DispatchQueue(label: "com.thompsons.handtracking.vision", qos: .userInitiated)
+    private let frameProcessor = HandFrameProcessor()
+    private var configured = false
+    var pinchThreshold: CGFloat {
+        get { frameProcessor.pinchThreshold }
+        set { frameProcessor.pinchThreshold = newValue }
+    }
+
+    override init() {
+        super.init()
+        frameProcessor.onResult = { [weak self] point, pinched, pinchBegan, openPalmBegan in
+            guard let self else { return }
+            self.normalizedPoint = point
+            self.isPinching = pinched
+            if pinchBegan {
+                self.lastGesture = .pinch
+                self.gestureSequence += 1
+            }
+            if openPalmBegan {
+                self.lastGesture = .openPalm
+                self.gestureSequence += 1
+            }
+        }
+    }
+
+    @MainActor func start() {
+        guard !isRunning else { return }
+        status = "Requesting camera access…"
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
+            configureAndStart()
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
+                Task { @MainActor in
+                    guard let self else { return }
+                    if granted { self.configureAndStart() }
+                    else { self.status = "Camera permission was not granted." }
+                }
+            }
+        case .denied, .restricted:
+            status = "Allow camera access in iPhone Settings to use Hand Control."
+        @unknown default:
+            status = "Camera access is unavailable."
+        }
+    }
+
+    @MainActor private func configureAndStart() {
+        status = "Starting camera…"
+        sessionQueue.async { [weak self] in
+            guard let self else { return }
+            if !self.configured {
+                self.captureSession.beginConfiguration()
+                self.captureSession.sessionPreset = .vga640x480
+                // The virtual front camera follows the display hosting the app on iPhone Duo.
+                let discovery = AVCaptureDevice.DiscoverySession(
+                    deviceTypes: [.builtInWideAngleCamera, .builtInUltraWideCamera, .builtInTrueDepthCamera],
+                    mediaType: .video,
+                    position: .front
+                )
+                guard let camera = discovery.devices.first,
+                      let input = try? AVCaptureDeviceInput(device: camera),
+                      self.captureSession.canAddInput(input) else {
+                    self.captureSession.commitConfiguration()
+                    DispatchQueue.main.async { self.status = "No compatible front-facing camera was found." }
+                    return
+                }
+                self.captureSession.addInput(input)
+                let output = AVCaptureVideoDataOutput()
+                output.alwaysDiscardsLateVideoFrames = true
+                output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
+                output.setSampleBufferDelegate(self.frameProcessor, queue: self.visionQueue)
+                guard self.captureSession.canAddOutput(output) else {
+                    self.captureSession.commitConfiguration()
+                    DispatchQueue.main.async { self.status = "Could not configure camera frames." }
+                    return
+                }
+                self.captureSession.addOutput(output)
+                self.captureSession.commitConfiguration()
+                self.configured = true
+            }
+            self.captureSession.startRunning()
+            DispatchQueue.main.async {
+                self.isRunning = true
+                self.status = "Tracking your index finger. Pinch to select; show an open palm to return home."
+            }
+        }
+    }
+
+    @MainActor func stop() {
+        sessionQueue.async { [weak self] in self?.captureSession.stopRunning() }
+        frameProcessor.reset()
+        isRunning = false
+        isPinching = false
+        status = "Hand tracking is off"
     }
 }
 
