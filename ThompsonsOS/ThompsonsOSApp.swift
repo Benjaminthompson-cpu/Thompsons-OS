@@ -1821,10 +1821,11 @@ struct FilesPanel: View {
     @State private var message: String?
     @State private var searchText = ""
     @State private var sortByName = true
+    @State private var onlyFavourites = false
     @AppStorage("thompsonsFavouriteFiles") private var favouriteNames = ""
     private var favourites: Set<String> { Set(favouriteNames.split(separator: "|").map(String.init)) }
     private var visibleFiles: [URL] {
-        let filtered = files.filter { searchText.isEmpty || $0.lastPathComponent.localizedCaseInsensitiveContains(searchText) }
+        let filtered = files.filter { (!onlyFavourites || favourites.contains($0.lastPathComponent)) && (searchText.isEmpty || $0.lastPathComponent.localizedCaseInsensitiveContains(searchText)) }
         return filtered.sorted { a, b in
             if sortByName { return a.lastPathComponent.localizedCaseInsensitiveCompare(b.lastPathComponent) == .orderedAscending }
             let ad = (try? a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
@@ -1849,6 +1850,7 @@ struct FilesPanel: View {
             Section("On this iPhone") {
                 TextField("Search files", text: $searchText)
                 Picker("Sort by", selection: $sortByName) { Text("Name").tag(true); Text("Recently changed").tag(false) }.pickerStyle(.segmented)
+                Toggle("Favourites only", isOn: $onlyFavourites)
                 if files.isEmpty {
                     ContentUnavailableView("No files yet", systemImage: "folder", description: Text("Import a document or file to get started."))
                 } else {
