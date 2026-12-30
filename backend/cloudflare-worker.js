@@ -63,9 +63,18 @@ export default {
           max_output_tokens: 1800
         })
       });
-      const result = await upstream.json();
+      const responseText = await upstream.text();
+      let result;
+      try {
+        result = JSON.parse(responseText);
+      } catch {
+        console.error("OpenAI returned a non-JSON response", upstream.status);
+        return json({ error: `OpenAI returned an unexpected response (HTTP ${upstream.status}). Check the Worker logs.` }, 502);
+      }
       if (!upstream.ok) {
-        return json({ error: result.error?.message || `OpenAI returned HTTP ${upstream.status}.` }, 502);
+        const message = result.error?.message || `OpenAI returned HTTP ${upstream.status}.`;
+        console.error("OpenAI API rejected the request", upstream.status, message);
+        return json({ error: `OpenAI API error (${upstream.status}): ${message}` }, 502);
       }
       const replyText = typeof result.output_text === "string" ? result.output_text : "";
       if (!replyText) return json({ error: "The AI service returned an empty answer. Please try again." }, 502);
@@ -85,8 +94,10 @@ export default {
         ? "\n\nSources:\n" + uniqueCitations.slice(0, 8).map(source => "- " + source.title + ": " + source.url).join("\n")
         : "";
       return json({ reply: replyText + sourceText });
-    } catch {
-      return json({ error: "The AI service could not be reached. Please try again shortly." }, 502);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      console.error("Worker could not reach OpenAI", detail);
+      return json({ error: `Worker could not reach OpenAI: ${detail}` }, 502);
     }
   }
 };
