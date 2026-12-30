@@ -126,6 +126,7 @@ struct DesktopView: View {
             let isInnerDisplay = geometry.size.width >= 520
             ZStack {
             PremiumWallpaper(name: wallpaper, colors: wallpaperColors, imageName: wallpaperImageName).ignoresSafeArea()
+                .opacity(selectedApp != nil && isWindowMaximized ? 0 : 1)
             ZStack {
                 Group {
                     if selectedApp == nil && geometry.size.width > geometry.size.height {
@@ -161,9 +162,12 @@ struct DesktopView: View {
                         }
                     }
                 }
-                appWindows(in: geometry)
             }
             .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
+            // Home grid overflow must never shift an open window.
+            .overlay {
+                ZStack { appWindows(in: geometry) }
+            }
             .clipped()
             .simultaneousGesture(TapGesture(count: 3).onEnded {
                 if selectedApp != nil { closeApp() }
@@ -215,7 +219,12 @@ struct DesktopView: View {
             }
         }
         .tint(themeAccent)
-        .ignoresSafeArea()
+        // Keep controls inside the safe area while extending the surface to the edges.
+        .background {
+            if selectedApp != nil && isWindowMaximized {
+                Color(uiColor: .systemBackground).ignoresSafeArea()
+            }
+        }
     }
 
 
