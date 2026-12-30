@@ -502,7 +502,7 @@ struct DesktopView: View {
     private func activateHandControl(at normalizedPoint: CGPoint, size: CGSize) -> Bool {
         guard size.width > 0, size.height > 0 else { return false }
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }
-        guard let window = scene?.windows.first(where: \\.isKeyWindow) ?? scene?.windows.first else { return false }
+        guard let window = scene?.windows.first(where: \.isKeyWindow) ?? scene?.windows.first else { return false }
         let localPoint = CGPoint(x: normalizedPoint.x * size.width, y: normalizedPoint.y * size.height)
         let screenPoint = window.convert(localPoint, to: nil)
         var matches: [(NSObject, CGFloat)] = []
