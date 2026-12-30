@@ -67,6 +67,7 @@ private struct ScaledDesktop: View {
 
 // Keep home navigation adaptive to the available safe-area geometry across iPhone Duo poses.
 struct DesktopView: View {
+    @AppStorage("featureVirtualMachines") private var virtualMachinesEnabled = false
     @AppStorage("featureMiniApps") private var miniAppsEnabled = true
     @AppStorage("featureQuickSwitcher") private var quickSwitcherEnabled = true
     @AppStorage("miniCatalogueInstalled") private var installedMini = ""
@@ -295,7 +296,7 @@ struct DesktopView: View {
     @AppStorage("thompsonsBrowserRequest") private var browserRequest = ""
     @AppStorage("thompsonsAgentVoiceRequest") private var agentVoiceRequest = ""
     private let builtInApps = ["Files", "Clipboard", "Browser", "YouTube", "Flixed", "Gallery", "AI Agent", "Store", "Widgets", "Personalisation", "Voice Control", "Hand Control", "Settings", "Terminal", "About"]
-    private var apps: [String] { builtInApps + (miniAppsEnabled ? MiniCatalogue.installed(installedMini) : []) }
+    private var apps: [String] { builtInApps + (virtualMachinesEnabled ? ["Virtual Machines"] : []) + (miniAppsEnabled ? MiniCatalogue.installed(installedMini) : []) }
     private let wallpapers = ["Aurora Peaks", "Deep Space", "Sakura Garden", "Emerald Coast", "Golden Dunes", "Glacier Blue", "Midnight City", "Autumn Forest", "Crimson Nebula", "Moonlit Lake", "Soft Graphite", "Ocean Mist", "My Photo"]
     private var orderedApps: [String] {
         let saved = savedAppOrder.split(separator: "|").map(String.init).filter { apps.contains($0) }
@@ -486,6 +487,10 @@ struct DesktopView: View {
             WallpaperCache.images.removeAllObjects()
         }
         .onChange(of: quickSwitcherEnabled) { _, enabled in if !enabled { showSwitchSheet = false } }
+        .onChange(of: virtualMachinesEnabled) { _, enabled in
+            if !enabled { Phase6VM.shared.stop() }
+            syncAppAvailability()
+        }
         .onChange(of: miniAppsEnabled) { _, _ in syncAppAvailability() }
         .onChange(of: installedMini) { _, _ in syncAppAvailability() }
 
@@ -1098,6 +1103,7 @@ struct DesktopView: View {
         }.buttonStyle(.plain)
     }
     private func icon(for app: String) -> String {
+        if app == "Virtual Machines" { return "desktopcomputer" }
         if allowIcons, let symbol = mapped(symbols)[app], !symbol.isEmpty { return symbol }
         if let i = MiniCatalogue.names.firstIndex(of: app) { return MiniCatalogue.icons[i] }
         if app == "AI Agent" { return "sparkles" }
@@ -1292,6 +1298,7 @@ struct AppWindow: View {
         case "AI Agent": return "sparkles"
         case "Voice Control": return "waveform"
         case "Hand Control": return "hand.point.up.left.fill"
+        case "Virtual Machines": return "desktopcomputer"
         case "Terminal": return "terminal.fill"
         default: return "info.circle.fill"
         }
@@ -1360,6 +1367,7 @@ struct AppWindow: View {
                 case "AI Agent": AIAgentPanel(onCommand: onVoiceCommand)
                 case "Voice Control": VoiceControlPanel(onCommand: onVoiceCommand)
                 case "Hand Control": HandControlPanel(tracker: handTracking)
+                case "Virtual Machines": Phase6Panel()
                 case "Terminal": TerminalPanel()
                 default: AboutPanel()
                 }
@@ -3385,7 +3393,7 @@ private struct DeviceTools: View {
     @State private var pending: [String: Any] = [:]
     @State private var confirm = false
     @State private var document = PreferencesFile(data: Data())
-    private let flags = ["featureQuickSwitcher","featureMiniApps","featureAIArchive","featureAIResearchMode","wallpaperEffects","featureSplit","featureFolders","featureIcons","featureCache","featureNotices","featureBrowser","featureMonitor","featureBackup","quickAI","autoDesktop","homeWidget","thompsonsFullScreen","expandAppContent","extendSide","extendBottom","thompsonsShowClock","thompsonsReduceMotion","thompsonsHaptics","widgetLarge","widgetBelow"]
+    private let flags = ["featureVirtualMachines","featureQuickSwitcher","featureMiniApps","featureAIArchive","featureAIResearchMode","wallpaperEffects","featureSplit","featureFolders","featureIcons","featureCache","featureNotices","featureBrowser","featureMonitor","featureBackup","quickAI","autoDesktop","homeWidget","thompsonsFullScreen","expandAppContent","extendSide","extendBottom","thompsonsShowClock","thompsonsReduceMotion","thompsonsHaptics","widgetLarge","widgetBelow"]
     private let strings = ["miniCatalogueInstalled","iconAppearance","splitAxisPreference","thompsonsTheme","thompsonsWallpaper","thompsonsAppOrder","homeDockOrder","folderMap","iconMap","widgetKind"]
     private let numbers = ["homeColumns","interfacePercent","workspacePercent","homeIconScale"]
     private var keys: [String] { flags + strings + numbers }
@@ -3482,6 +3490,7 @@ private struct SystemReadout: View {
 }
 
 private struct FeatureControls: View {
+    @AppStorage("featureVirtualMachines") private var virtualMachines = false
     @Environment(\.dismiss) private var dismiss
     @AppStorage("featureSplit") private var split = true
     @AppStorage("autoDesktop") private var desktop = false
@@ -3552,7 +3561,7 @@ private struct FeatureControls: View {
                 } header: {
                     Text("\(switches.filter { $0.wrappedValue }.count) of \(switches.count) enabled")
                 } footer: {
-                    Text("Changes save automatically. Bulk controls keep display sizing and App Lock unchanged. Chat context requires a separate opt-in.")
+                    Text("Changes save automatically. Bulk controls keep display sizing, App Lock and experimental virtual machines unchanged. Chat context requires a separate opt-in.")
                 }
                 Section("Workspace") {
                     Toggle("Split view", isOn: $split)
@@ -3580,6 +3589,10 @@ private struct FeatureControls: View {
                         ForEach(["Gradient","Solid","Outline"], id: \.self) { Text($0) }
                     }
                     NavigationLink("Themes and photo wallpaper") { PersonalisationPanel().navigationTitle("Personalisation") }
+                }
+                Section("Experimental") {
+                    Toggle("Experimental virtual machines", isOn: $virtualMachines)
+                    Text("Opt in to the ARM64 Linux test. Disabling requests VM shutdown; it does not delete boot files or other app data.").font(.caption)
                 }
                 Section("Mini-apps") {
                     Toggle("Enable mini-apps", isOn: $miniApps)

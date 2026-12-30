@@ -17,3 +17,7 @@ The workflow in `.github/workflows/ios-build.yml` builds an unsigned app and pac
 ## Bundle identifier
 
 `com.thompsons.os`
+
+## Experimental Phase 6
+
+See [the emulator prototype notes](Phase6/README.md). The existing Terminal remains a demo; the opt-in Virtual Machines app is separate. The experimental app source is GPL-2.0-only; third-party components retain their own licences.
