@@ -125,20 +125,38 @@ struct DesktopView: View {
             ZStack {
             PremiumWallpaper(name: wallpaper, colors: wallpaperColors, imageName: wallpaperImageName).ignoresSafeArea()
             ZStack {
-                VStack(spacing: 0) {
-                    if selectedApp == nil {
-                        homeStatusBar
-                            .padding(.horizontal, 20)
-                            .padding(.top, 8)
-                            .padding(.bottom, 10)
-                    }
-                    desktopWorkspace(isInnerDisplay: isInnerDisplay)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    if selectedApp == nil {
-                        taskbar(isInnerDisplay: isInnerDisplay)
-                            .padding(.horizontal, 24)
-                            .padding(.top, 8)
-                            .padding(.bottom, 7)
+                Group {
+                    if selectedApp == nil && geometry.size.width > geometry.size.height {
+                        HStack(spacing: 0) {
+                            taskbar(isInnerDisplay: isInnerDisplay, vertical: true)
+                                .padding(.leading, 8)
+                                .padding(.trailing, 12)
+                            VStack(spacing: 0) {
+                                homeStatusBar
+                                    .padding(.horizontal, 20)
+                                    .padding(.top, 8)
+                                    .padding(.bottom, 10)
+                                desktopWorkspace(isInnerDisplay: isInnerDisplay)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            }
+                        }
+                    } else {
+                        VStack(spacing: 0) {
+                            if selectedApp == nil {
+                                homeStatusBar
+                                    .padding(.horizontal, 20)
+                                    .padding(.top, 8)
+                                    .padding(.bottom, 10)
+                            }
+                            desktopWorkspace(isInnerDisplay: isInnerDisplay)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            if selectedApp == nil {
+                                taskbar(isInnerDisplay: isInnerDisplay, vertical: false)
+                                    .padding(.horizontal, 24)
+                                    .padding(.top, 8)
+                                    .padding(.bottom, 7)
+                            }
+                        }
                     }
                 }
                 appWindows(in: geometry)
@@ -455,42 +473,66 @@ struct DesktopView: View {
         }
     }
 
-    private func taskbar(isInnerDisplay: Bool) -> some View {
+    private func taskbar(isInnerDisplay: Bool, vertical: Bool) -> some View {
         let pinned = isInnerDisplay
             ? ["Browser", "Files", "AI Agent", "Clipboard", "Widgets", "Settings"]
             : ["Browser", "Files", "AI Agent", "Settings"]
-        return HStack(spacing: isInnerDisplay ? 18 : 20) {
-            ForEach(pinned, id: \.self) { app in
-                Button { open(app) } label: {
-                    VStack(spacing: 4) {
-                        Image(systemName: icon(for: app))
-                            .font(.system(size: 23, weight: .medium))
-                            .symbolRenderingMode(.hierarchical)
-                            .frame(width: isInnerDisplay ? 48 : 46, height: 46)
-                            .background(selectedApp == app ? themeAccent.opacity(0.28) : .white.opacity(0.10),
-                                        in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-                        if selectedApp == app {
-                            Capsule().fill(themeAccent).frame(width: 13, height: 3)
-                        }
-                    }
-                }.buttonStyle(.plain).accessibilityLabel("Open \(app)")
+        Group {
+            if vertical {
+                VStack(spacing: 17) {
+                    ForEach(pinned, id: \.self) { app in dockIconButton(app, size: 43) }
+                    appLibraryDockButton(size: 43)
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 17)
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().stroke(.white.opacity(0.16), lineWidth: 1))
+                .shadow(color: .black.opacity(0.20), radius: 18, y: 8)
+            } else {
+                HStack(spacing: isInnerDisplay ? 18 : 20) {
+                    ForEach(pinned, id: \.self) { app in dockIconButton(app, size: isInnerDisplay ? 48 : 46) }
+                    appLibraryDockButton(size: 46)
+                }
+                .padding(.horizontal, 17)
+                .padding(.vertical, 10)
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().stroke(.white.opacity(0.16), lineWidth: 1))
+                .shadow(color: .black.opacity(0.20), radius: 18, y: 8)
             }
-            Button {
-                showLauncher = true
-                launcherSearch = ""
-            } label: {
-                Image(systemName: "square.grid.2x2.fill")
-                    .font(.system(size: 21, weight: .semibold))
-                    .frame(width: 46, height: 46)
-                    .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-            }.buttonStyle(.plain).accessibilityLabel("App Library")
         }
-        .padding(.horizontal, 17)
-        .padding(.vertical, 10)
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().stroke(.white.opacity(0.16), lineWidth: 1))
-        .shadow(color: .black.opacity(0.20), radius: 18, y: 8)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: vertical ? nil : .infinity, maxHeight: vertical ? .infinity : nil)
+    }
+
+    private func dockIconButton(_ app: String, size: CGFloat) -> some View {
+        Button { open(app) } label: {
+            VStack(spacing: 3) {
+                Image(systemName: icon(for: app))
+                    .font(.system(size: 22, weight: .medium))
+                    .symbolRenderingMode(.hierarchical)
+                    .frame(width: size, height: size)
+                    .background(selectedApp == app ? themeAccent.opacity(0.28) : .white.opacity(0.10),
+                                in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                if selectedApp == app {
+                    Capsule().fill(themeAccent).frame(width: 13, height: 3)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Open \(app)")
+    }
+
+    private func appLibraryDockButton(size: CGFloat) -> some View {
+        Button {
+            showLauncher = true
+            launcherSearch = ""
+        } label: {
+            Image(systemName: "square.grid.2x2.fill")
+                .font(.system(size: 21, weight: .semibold))
+                .frame(width: size, height: size)
+                .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("App Library")
     }
 
     private func animate(_ action: () -> Void) {
