@@ -1,5 +1,6 @@
 // iPhone Duo display layout compatibility
 import SwiftUI
+import ImageIO
 import LocalAuthentication
 import PhotosUI
 import UniformTypeIdentifiers
@@ -66,6 +67,11 @@ private struct ScaledDesktop: View {
 
 // Keep home navigation adaptive to the available safe-area geometry across iPhone Duo poses.
 struct DesktopView: View {
+    @AppStorage("miniCatalogueInstalled") private var installedMini = ""
+    @AppStorage("splitAxisPreference") private var splitAxis = "Automatic"
+    @State private var showSwitchSheet = false
+    @AppStorage("wallpaperEffects") private var wallpaperEffects = true
+    @AppStorage("iconAppearance") private var iconAppearance = "Gradient"
     @AppStorage("featureSplit") private var allowSplit = true
     @AppStorage("featureFolders") private var allowFolders = true
     @AppStorage("featureIcons") private var allowIcons = true
@@ -106,7 +112,7 @@ struct DesktopView: View {
         if homeWidget {
             Section("Widget") {
                 Picker("Content", selection: $widgetKind) {
-                    ForEach(["Day","Clock","Calendar"], id: \.self) { Text($0) }
+                    ForEach(["Day","Clock","Calendar","Recent apps","Focus timer"], id: \.self) { Text($0) }
                 }
                 Toggle("Large widget", isOn: $bigWidget)
                 Toggle("Place below apps", isOn: $below)
@@ -121,7 +127,7 @@ struct DesktopView: View {
                         if allowIcons {
                             Picker("Icon", selection: entry($symbols, app)) {
                                 Text("Original").tag("")
-                                ForEach(["heart.fill","star.fill","bolt.fill","moon.fill","flame.fill","leaf.fill","gamecontroller.fill","camera.fill","music.note","cloud.fill"], id: \.self) { symbol in
+                                ForEach(["heart.fill","star.fill","bolt.fill","moon.fill","flame.fill","leaf.fill","gamecontroller.fill","camera.fill","music.note","cloud.fill","book.fill","terminal.fill","sun.max.fill","waveform","shippingbox.fill","paperplane.fill","pencil","bookmark.fill"], id: \.self) { symbol in
                                     Image(systemName: symbol).tag(symbol)
                                 }
                             }
@@ -132,13 +138,21 @@ struct DesktopView: View {
         }
     }
     private var dayCard: some View {
-        Button { open("Widgets") } label: {
+        Button {
+            if widgetKind == "Recent apps", let app = recentApps.first { open(app) }
+            else if widgetKind == "Focus timer" { open(apps.contains("Timer") ? "Timer" : "Store") }
+            else { open("Widgets") }
+        } label: {
             HStack(spacing: 14) {
                 Image(systemName: widgetKind == "Clock" ? "clock.fill" : "calendar")
                     .font(bigWidget ? .largeTitle : .title3)
                 VStack(alignment: .leading) {
                     if widgetKind == "Clock" {
                         TimelineView(.periodic(from: .now, by: 1)) { tick in Text(tick.date, style: .time).font(.title2) }
+                    } else if widgetKind == "Recent apps" {
+                        Text(recentApps.isEmpty ? "No recent apps" : recentApps.prefix(3).joined(separator: " · ")).font(.headline).lineLimit(2)
+                    } else if widgetKind == "Focus timer" {
+                        Text(apps.contains("Timer") ? "Open focus timer" : "Get the free Timer").font(.headline)
                     } else {
                         Text(widgetKind == "Day" ? "Your day at a glance" : Date.now.formatted(.dateTime.weekday(.wide))).font(.headline)
                     }
@@ -195,7 +209,9 @@ struct DesktopView: View {
     private var dockApps: [String] {
         let defaults = ["Browser", "Files", "AI Agent", "Settings", "Clipboard", "Widgets"]
         let saved = dockOrder.split(separator: "|").map(String.init)
-        return saved.count == 6 && Set(saved).count == 6 && saved.allSatisfy({ apps.contains($0) }) ? saved : defaults
+        var result = [String]()
+        for app in saved + defaults where apps.contains(app) && !result.contains(app) { result.append(app) }
+        return Array(result.prefix(6))
     }
 
     private func dockSlot(_ index: Int) -> Binding<String> {
@@ -217,6 +233,9 @@ struct DesktopView: View {
                     }
                     Text("Columns adjust to fit narrow screens.").font(.caption).foregroundStyle(.secondary)
                     Toggle("Show day widget", isOn: $homeWidget)
+                    Picker("Icon appearance", selection: $iconAppearance) {
+                        ForEach(["Gradient","Solid","Outline"], id: \.self) { Text($0) }
+                    }
                     HStack {
                         Text("Icon size")
                         Slider(value: $iconScale, in: 0.75...1.35, step: 0.05)
@@ -249,6 +268,7 @@ struct DesktopView: View {
                             homeColumns = 0
                             homeWidget = true
                             iconScale = 1
+                            iconAppearance = "Gradient"
                         }
                     }
             }
@@ -272,11 +292,14 @@ struct DesktopView: View {
     @AppStorage("thompsonsAppOrder") private var savedAppOrder = ""
     @AppStorage("thompsonsBrowserRequest") private var browserRequest = ""
     @AppStorage("thompsonsAgentVoiceRequest") private var agentVoiceRequest = ""
-    private let apps = ["Files", "Clipboard", "Browser", "YouTube", "Flixed", "Gallery", "AI Agent", "Store", "Widgets", "Personalisation", "Voice Control", "Hand Control", "Settings", "Terminal", "About"]
-    private let wallpapers = ["Aurora Peaks", "Deep Space", "Sakura Garden", "Emerald Coast", "Golden Dunes", "Glacier Blue", "Midnight City", "Autumn Forest", "Crimson Nebula", "Moonlit Lake"]
+    private let builtInApps = ["Files", "Clipboard", "Browser", "YouTube", "Flixed", "Gallery", "AI Agent", "Store", "Widgets", "Personalisation", "Voice Control", "Hand Control", "Settings", "Terminal", "About"]
+    private var apps: [String] { builtInApps + MiniCatalogue.installed(installedMini) }
+    private let wallpapers = ["Aurora Peaks", "Deep Space", "Sakura Garden", "Emerald Coast", "Golden Dunes", "Glacier Blue", "Midnight City", "Autumn Forest", "Crimson Nebula", "Moonlit Lake", "Soft Graphite", "Ocean Mist"]
     private var orderedApps: [String] {
         let saved = savedAppOrder.split(separator: "|").map(String.init).filter { apps.contains($0) }
-        return saved + apps.filter { !saved.contains($0) }
+        var order = [String]()
+        for app in saved + apps where !order.contains(app) { order.append(app) }
+        return order
     }
     private func moveApp(_ source: String, before destination: String) {
         guard apps.contains(source), source != destination else { return }
@@ -304,7 +327,7 @@ struct DesktopView: View {
         else { withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { selectedApp = nil } }
         isWindowMaximized = true
     }
-    private let themes = ["Aurora Glass", "Obsidian", "Ocean Luxe", "Sakura Bloom", "Emerald Isle", "Solar Flare", "Arctic Glow", "Cyber Neon", "Royal Amethyst", "Desert Dusk", "Graphite Pro", "Rose Gold"]
+    private let themes = ["Aurora Glass", "Obsidian", "Ocean Luxe", "Sakura Bloom", "Emerald Isle", "Solar Flare", "Arctic Glow", "Cyber Neon", "Royal Amethyst", "Desert Dusk", "Graphite Pro", "Rose Gold", "Copper", "Mint Frost"]
 
     private var themeAccent: Color {
         switch theme {
@@ -315,6 +338,8 @@ struct DesktopView: View {
         case "Solar Flare", "Desert Dusk": return Color(red: 1.00, green: 0.67, blue: 0.28)
         case "Arctic Glow": return Color(red: 0.48, green: 0.86, blue: 1.00)
         case "Cyber Neon": return Color(red: 0.76, green: 0.36, blue: 1.00)
+        case "Copper": return Color(red: 0.94, green: 0.49, blue: 0.28)
+        case "Mint Frost": return Color(red: 0.49, green: 0.92, blue: 0.81)
         case "Royal Amethyst": return Color(red: 0.68, green: 0.48, blue: 1.00)
         default: return Color(red: 0.42, green: 0.76, blue: 1.00)
         }
@@ -327,6 +352,7 @@ struct DesktopView: View {
         case "Emerald Coast": return "emerald-coast.jpg"
         case "Golden Dunes": return "golden-dunes.jpg"
         case "Glacier Blue": return "glacier-blue.jpg"
+        case "Soft Graphite", "Ocean Mist": return ""
         default: return "aurora-peaks.jpg"
         }
     }
@@ -341,6 +367,8 @@ struct DesktopView: View {
         case "Midnight City": return [Color(red: 0.015, green: 0.025, blue: 0.10), Color(red: 0.10, green: 0.16, blue: 0.32), Color(red: 0.025, green: 0.035, blue: 0.12)]
         case "Autumn Forest": return [Color(red: 0.16, green: 0.055, blue: 0.025), Color(red: 0.48, green: 0.20, blue: 0.055), Color(red: 0.08, green: 0.035, blue: 0.025)]
         case "Crimson Nebula": return [Color(red: 0.12, green: 0.015, blue: 0.10), Color(red: 0.42, green: 0.055, blue: 0.22), Color(red: 0.055, green: 0.015, blue: 0.10)]
+        case "Soft Graphite": return [Color(white: 0.08), Color(white: 0.25), Color(white: 0.04)]
+        case "Ocean Mist": return [Color(red: 0.02, green: 0.18, blue: 0.23), Color(red: 0.16, green: 0.49, blue: 0.53), Color(red: 0.01, green: 0.08, blue: 0.13)]
         case "Moonlit Lake": return [Color(red: 0.025, green: 0.07, blue: 0.16), Color(red: 0.12, green: 0.23, blue: 0.34), Color(red: 0.015, green: 0.035, blue: 0.10)]
         default: return [Color(red: 0.04, green: 0.09, blue: 0.24), Color(red: 0.12, green: 0.32, blue: 0.48), Color(red: 0.02, green: 0.04, blue: 0.14)]
         }
@@ -350,7 +378,7 @@ struct DesktopView: View {
         GeometryReader { geometry in
             let isInnerDisplay = geometry.size.width >= 520
             ZStack {
-            PremiumWallpaper(name: wallpaper, colors: wallpaperColors, imageName: wallpaperImageName).ignoresSafeArea()
+            PremiumWallpaper(name: wallpaper, colors: wallpaperColors, imageName: wallpaperImageName, effects: wallpaperEffects && !reduceMotion).ignoresSafeArea()
                 .opacity(selectedApp != nil && isWindowMaximized && !autoDesktop ? 0 : 1)
             ZStack {
                 Group {
@@ -448,7 +476,19 @@ struct DesktopView: View {
             if app == nil { secondary = nil; showingAI = false }
         }
         .onChange(of: secondary) { _, app in if app == "Browser" { browserAlive = true } }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in cached = [] }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            cached = []
+            if selectedApp != "Browser" && secondary != "Browser" { browserAlive = false }
+            if !showingAI && selectedApp != "AI Agent" && secondary != "AI Agent" { aiLoaded = false }
+            WallpaperCache.images.removeAllObjects()
+        }
+        .onChange(of: installedMini) { _, _ in
+            recentApps.removeAll { !apps.contains($0) }
+            cached.removeAll { !apps.contains($0) }
+            if let other = secondary, !apps.contains(other) { secondary = nil }
+            if let current = selectedApp, !apps.contains(current) { selectedApp = nil }
+        }
+        .sheet(isPresented: $showSwitchSheet) { switchSheet }
         .sheet(isPresented: $editingHome) { layoutEditor }
         .onChange(of: allowSplit) { _, allowed in
             if !allowed {
@@ -603,13 +643,41 @@ struct DesktopView: View {
         }
         }
 
+    private var switchSheet: some View {
+        NavigationStack {
+            List {
+                if allowSplit {
+                    Section("Split layout") {
+                        Picker("Direction", selection: $splitAxis) {
+                            ForEach(["Automatic","Horizontal","Vertical"], id: \.self) { Text($0) }
+                        }
+                        Text("Horizontal requires at least 480 points of available width.").font(.caption)
+                        if let current = selectedApp {
+                            Menu("Add or replace second app") {
+                                ForEach(apps.filter { $0 != current }, id: \.self) { app in
+                                    Button(app) { secondary = app; split = 0.5; showSwitchSheet = false }
+                                }
+                            }
+                        }
+                    }
+                }
+                Section("Switch to app") {
+                    ForEach((recentApps + apps.filter { !recentApps.contains($0) }), id: \.self) { app in
+                        Button { open(app); showSwitchSheet = false } label: { Label(app, systemImage: icon(for: app)) }
+                    }
+                }
+            }.navigationTitle("App switcher")
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showSwitchSheet = false } } }
+        }
+    }
+
     @ViewBuilder private func appWindows(in geometry: GeometryProxy) -> some View {
         let size = geometry.size
-        let wide = size.width >= 660
+        let wide = splitAxis == "Vertical" ? false : (splitAxis == "Horizontal" ? size.width >= 480 : size.width >= 660)
         let paired = allowSplit && selectedApp != nil && secondary != nil && secondary != selectedApp
-        let floating = autoDesktop && wide && !paired && selectedApp != nil
+        let floating = autoDesktop && size.width >= 660 && !paired && selectedApp != nil
         let axis = wide ? size.width : size.height
-        let limit = min(0.5, (wide ? 310 : 230) / max(axis, 1))
+        let limit = min(0.5, (wide ? 240 : 230) / max(axis - 14, 1))
         let share = min(1 - limit, max(limit, CGFloat(split)))
         let first = (axis - 14) * share
         let second = axis - 14 - first
@@ -639,7 +707,10 @@ struct DesktopView: View {
                         windowOffset = CGSize(width: dragStart.width + delta.width, height: dragStart.height + delta.height)
                     }, onWindowDragEnded: { dragStart = windowOffset },
                     partners: allowSplit ? apps.filter { $0 != app } : [], paired: paired,
-                    pair: { choice in selectedApp = app; secondary = choice; showingAI = false; split = 0.5 })
+                    pair: { choice in selectedApp = app; secondary = choice; showingAI = false; split = 0.5 },
+                    switchApps: { showSwitchSheet = true },
+                    swap: { if let other = secondary, let current = selectedApp { selectedApp = other; secondary = current; split = 1 - split } },
+                    equalize: { split = 0.5 })
                     .frame(width: w, height: h)
                     .background(Color(uiColor: .systemBackground))
                     .clipShape(RoundedRectangle(cornerRadius: floating || popup ? 18 : 0))
@@ -943,13 +1014,15 @@ struct DesktopView: View {
     }
 
     private func open(_ app: String) {
+        guard apps.contains(app) else { return }
         showingAI = false
         secondary = nil
-        if allowCache, let old = selectedApp, old != app { cached = [old] }
+        if allowCache, let old = selectedApp, old != app { cached = Array(([old] + cached.filter { $0 != old && $0 != app }).prefix(2)) }
         cached.removeAll { $0 == app }
         if app != "Hand Control" { handTracking.stop() }
         recentApps.removeAll { $0 == app }
         recentApps.insert(app, at: 0)
+        recentApps = Array(recentApps.prefix(12))
         minimizedApps.remove(app)
         selectedApp = app
         isWindowMaximized = true
@@ -962,7 +1035,7 @@ struct DesktopView: View {
             VStack(spacing: 7) {
                 ZStack {
                     RoundedRectangle(cornerRadius: large ? 19 : 15, style: .continuous)
-                        .fill(LinearGradient(colors: [themeAccent.opacity(0.95), themeAccent.opacity(0.48), .white.opacity(0.16)],
+                        .fill(LinearGradient(colors: iconAppearance == "Outline" ? [.black.opacity(0.38), .black.opacity(0.18)] : (iconAppearance == "Solid" ? [themeAccent, themeAccent] : [themeAccent.opacity(0.95), themeAccent.opacity(0.48), .white.opacity(0.16)]),
                                              startPoint: .topLeading, endPoint: .bottomTrailing))
                     RoundedRectangle(cornerRadius: large ? 19 : 15, style: .continuous)
                         .stroke(.white.opacity(0.30), lineWidth: 1)
@@ -1018,6 +1091,7 @@ struct DesktopView: View {
     }
     private func icon(for app: String) -> String {
         if allowIcons, let symbol = mapped(symbols)[app], !symbol.isEmpty { return symbol }
+        if let i = MiniCatalogue.names.firstIndex(of: app) { return MiniCatalogue.icons[i] }
         if app == "AI Agent" { return "sparkles" }
         if app == "Clipboard" { return "doc.on.clipboard.fill" }
         if app == "Voice Control" { return "waveform" }
@@ -1043,19 +1117,42 @@ struct DesktopView: View {
         }
     }
 }
+private enum WallpaperCache {
+    static let images: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.totalCostLimit = 24 * 1024 * 1024
+        cache.countLimit = 2
+        return cache
+    }()
+    static func image(_ name: String) -> UIImage? {
+        guard !name.isEmpty else { return nil }
+        let key = name as NSString
+        if let cached = images.object(forKey: key) { return cached }
+        let url = Bundle.main.bundleURL.appendingPathComponent("Wallpapers").appendingPathComponent(name)
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 2048
+              ] as CFDictionary) else { return nil }
+        let image = UIImage(cgImage: cg)
+        images.setObject(image, forKey: key, cost: cg.bytesPerRow * cg.height)
+        return image
+    }
+}
+
 struct PremiumWallpaper: View {
     let name: String
     let colors: [Color]
     let imageName: String
+    let effects: Bool
 
     var body: some View {
         GeometryReader { proxy in
             let size = proxy.size
             ZStack {
                 LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
-                if let image = UIImage(contentsOfFile: Bundle.main.bundleURL
-                    .appendingPathComponent("Wallpapers")
-                    .appendingPathComponent(imageName).path) {
+                if let image = WallpaperCache.image(imageName) {
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFill()
@@ -1070,6 +1167,7 @@ struct PremiumWallpaper: View {
                             ], startPoint: .top, endPoint: .bottom)
                         }
                 }
+                if effects {
                 Circle().fill(colors[1].opacity(0.52)).frame(width: size.width * 0.72).blur(radius: 48)
                     .offset(x: size.width * 0.30, y: -size.height * 0.28)
                 Circle().fill(colors[0].opacity(0.62)).frame(width: size.width * 0.58).blur(radius: 42)
@@ -1116,6 +1214,7 @@ struct PremiumWallpaper: View {
                         mountain(height: size.height * 0.38, color: colors[0].opacity(0.70), width: size.width * 0.78).offset(y: 18)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
+                }
                 LinearGradient(colors: [.clear, .black.opacity(0.12), .black.opacity(0.34)], startPoint: .center, endPoint: .bottom)
             }
             .frame(width: size.width, height: size.height)
@@ -1151,6 +1250,9 @@ struct AppWindow: View {
     let partners: [String]
     let paired: Bool
     let pair: (String?) -> Void
+    let switchApps: () -> Void
+    let swap: () -> Void
+    let equalize: () -> Void
 
     private var appSymbol: String {
         switch name {
@@ -1192,7 +1294,12 @@ struct AppWindow: View {
                             ForEach(partners, id: \.self) { partner in Button(partner) { pair(partner) } }
                         }
                         }
-                        if paired { Button("Keep only this app") { pair(nil) } }
+                        if paired {
+                            Button("Swap panes", systemImage: "arrow.left.arrow.right", action: swap)
+                            Button("Equal split", action: equalize)
+                            Button("Keep only this app") { pair(nil) }
+                        }
+                        Button("Switch apps", systemImage: "square.on.square", action: switchApps)
                         Button("Minimise to Home", systemImage: "house") { onMinimize() }
                         Button("Close App", systemImage: "xmark", role: .destructive) { onClose() }
                     } label: {
@@ -1213,6 +1320,9 @@ struct AppWindow: View {
             }
             Group {
                 switch name {
+                case "Notes": MiniNotes()
+                case "Calculator": MiniCalculator()
+                case "Timer": MiniTimer()
                 case "Files": FilesPanel()
                 case "Clipboard": ClipboardPanel()
                 case "Browser": BrowserPanel()
@@ -1380,7 +1490,65 @@ struct AIAgentPanel: View {
     @AppStorage("thompsonsAIChatHistory") private var savedChatHistory = ""
     @AppStorage("thompsonsAIConversationActive") private var conversationActive = true
     @AppStorage("thompsonsAIShowSuggestions") private var showSuggestions = true
+    @AppStorage("aiConversationArchive") private var archiveJSON = "[]"
+    @AppStorage("aiIncludeContext") private var includeContext = false
+    @State private var showArchive = false
+    @State private var webResearch = false
     @State private var accessToken = ""
+    private struct SavedChat: Codable, Identifiable {
+        let id: UUID
+        let date: Date
+        let title: String
+        let history: String
+        let active: Bool
+    }
+    private var archived: [SavedChat] {
+        (try? JSONDecoder().decode([SavedChat].self, from: Data(archiveJSON.utf8))) ?? []
+    }
+    private func writeArchive(_ chats: [SavedChat]) {
+        if let data = try? JSONEncoder().encode(chats) { archiveJSON = String(decoding: data, as: UTF8.self) }
+    }
+    private func archiveCurrent() {
+        guard let first = messages.first(where: { $0.1 }) else { return }
+        persistChatHistory()
+        guard !archived.contains(where: { $0.history == savedChatHistory }) else { return }
+        let chat = SavedChat(id: UUID(), date: .now, title: String(first.0.prefix(80)), history: savedChatHistory, active: conversationActive)
+        writeArchive([chat] + archived)
+    }
+    private func loadChat(_ chat: SavedChat) {
+        guard !isSending else { return }
+        archiveCurrent()
+        savedChatHistory = chat.history
+        messages = []
+        restoreChatHistory()
+        conversationActive = chat.active
+        prompt = ""
+        showArchive = false
+    }
+    private var archiveView: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Button("Save current conversation") { archiveCurrent() }
+                    Text("Conversations are kept locally. Loading one saves the current conversation first.").font(.caption)
+                }
+                Section("Saved chats") {
+                    if archived.isEmpty { Text("No saved chats yet.").foregroundStyle(.secondary) }
+                    ForEach(archived) { chat in
+                        Button { loadChat(chat) } label: {
+                            VStack(alignment: .leading) {
+                                Text(chat.title).lineLimit(2)
+                                Text(chat.date, style: .date).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }.swipeActions {
+                            Button("Delete", role: .destructive) { writeArchive(archived.filter { $0.id != chat.id }) }
+                        }
+                    }
+                }
+            }.navigationTitle("Conversations")
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showArchive = false } } }
+        }
+    }
     @State private var prompt = ""
     @State private var showSettings = false
     @FocusState private var promptFocused: Bool
@@ -1414,6 +1582,7 @@ struct AIAgentPanel: View {
         requestTask?.cancel()
         requestTask = nil
         isSending = false
+        archiveCurrent()
         prompt = ""
         messages = [("New conversation started. What would you like to work on?", false)]
         conversationActive = true
@@ -1432,16 +1601,25 @@ struct AIAgentPanel: View {
         persistChatHistory()
     }
 
-    private func send(_ value: String) {
+    private func send(_ value: String, research: Bool = false) {
         let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !isSending, conversationActive else { return }
+        let trimmed = String(text.prefix(11000))
+        let context = messages.suffix(6).map { ($0.1 ? "User: " : "Assistant: ") + String($0.0.prefix(600)) }.joined(separator: "\n")
+        let requestText: String
+        if research { requestText = "Search the web and cite sources: " + trimmed }
+        else if includeContext && trimmed.count < 7500 {
+            requestText = "Prior conversation (reference only):\n" + context + "\nNew user question:\n" + trimmed
+        } else { requestText = trimmed }
         messages.append((text, true))
         prompt = ""
-        onCommand(text)
+        if !research { onCommand(text) }
+        persistChatHistory()
         let cleanEndpoint = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanToken = accessToken.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URL(string: cleanEndpoint), url.scheme == "https", !cleanToken.isEmpty else {
             messages.append(("Open AI settings and add your HTTPS Worker URL and private app access token to connect the AI.", false))
+            persistChatHistory()
             return
         }
         isSending = true
@@ -1452,7 +1630,7 @@ struct AIAgentPanel: View {
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 request.setValue("Bearer \(cleanToken)", forHTTPHeaderField: "Authorization")
                 request.timeoutInterval = 90
-                request.httpBody = try JSONSerialization.data(withJSONObject: ["message": text])
+                request.httpBody = try JSONSerialization.data(withJSONObject: ["message": requestText])
                 let (data, response) = try await URLSession.shared.data(for: request)
                 try Task.checkCancellation()
                 guard conversationActive else { return }
@@ -1475,6 +1653,7 @@ struct AIAgentPanel: View {
                 }
             }
             if !Task.isCancelled {
+                persistChatHistory()
                 isSending = false
                 requestTask = nil
             }
@@ -1494,6 +1673,9 @@ struct AIAgentPanel: View {
                     }
                 }
                 Spacer()
+                Button { showArchive = true } label: {
+                    Image(systemName: "clock.arrow.circlepath").font(.system(size: 17, weight: .semibold)).frame(width: 38, height: 38)
+                }.buttonStyle(.plain).accessibilityLabel("Saved conversations").disabled(isSending)
                 Button { showSettings = true } label: {
                     Image(systemName: "gearshape").font(.system(size: 17, weight: .semibold)).frame(width: 38, height: 38)
                         .background(.thinMaterial, in: Circle())
@@ -1517,7 +1699,7 @@ struct AIAgentPanel: View {
 
             ScrollViewReader { proxy in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
+                    LazyVStack(alignment: .leading, spacing: 14) {
                         ForEach(messages.indices, id: \.self) { index in
                             HStack(alignment: .bottom) {
                                 if messages[index].1 { Spacer(minLength: 38) }
@@ -1564,13 +1746,14 @@ struct AIAgentPanel: View {
             Divider()
 
             if conversationActive {
+                Toggle("Web research", isOn: $webResearch).font(.caption).padding(.horizontal, 14).padding(.top, 8)
                 HStack(alignment: .bottom, spacing: 10) {
                     TextField("Message Thompsons AI…", text: $prompt, axis: .vertical)
                         .lineLimit(1...5).focused($promptFocused).submitLabel(.send)
                         .textFieldStyle(.plain).padding(12)
                         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 15))
-                        .onSubmit { send(prompt) }
-                    Button { send(prompt) } label: {
+                        .onSubmit { send(prompt, research: webResearch) }
+                    Button { send(prompt, research: webResearch) } label: {
                         Image(systemName: "arrow.up.circle.fill").font(.system(size: 34)).foregroundStyle(.tint)
                     }.disabled(prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSending)
                 }.padding(12)
@@ -1588,6 +1771,7 @@ struct AIAgentPanel: View {
             }
         }
         .background(Color(uiColor: .systemBackground))
+        .sheet(isPresented: $showArchive) { archiveView }
         .sheet(isPresented: $showSettings) {
             NavigationStack {
                 Form {
@@ -1615,6 +1799,8 @@ struct AIAgentPanel: View {
                     }
                     Section("Chat preferences") {
                         Toggle("Show suggested prompts", isOn: $showSuggestions)
+                        Toggle("Include recent chat context", isOn: $includeContext)
+                        Text("When enabled, up to six recent messages are included with the next request to your existing Worker. Web research uses its configured search service.").font(.caption).foregroundStyle(.secondary)
                         LabeledContent("Chat history", value: "Saved on this iPhone")
                         Text("The latest 100 messages are stored locally in the app. Your access token is stored in iPhone Keychain; the Jina search key remains in Cloudflare.")
                             .font(.caption).foregroundStyle(.secondary)
@@ -1650,8 +1836,10 @@ struct AIAgentPanel: View {
             send(value)
         }
         .onDisappear {
+            persistChatHistory()
             requestTask?.cancel()
             requestTask = nil
+            isSending = false
         }
     }
 }
@@ -1942,6 +2130,14 @@ struct HandControlPanel: View {
 }
 
 struct StorePanel: View {
+    @AppStorage("miniCatalogueInstalled") private var installed = ""
+    @State private var query = ""
+    private func toggle(_ name: String) {
+        var list = MiniCatalogue.installed(installed)
+        if list.contains(name) { list.removeAll { $0 == name } }
+        else { list.append(name) }
+        installed = list.joined(separator: "|")
+    }
     private let items: [(String, String, String, String)] = [
         ("Files", "Your documents, imports and favourites", "folder.fill", "Built in"),
         ("Browser", "Browse the web with the integrated browser", "globe", "Built in"),
@@ -1961,6 +2157,15 @@ struct StorePanel: View {
                         .font(.subheadline).foregroundStyle(.secondary)
                 }.padding(.vertical, 8)
             }
+            Section("Installable mini-apps") {
+                TextField("Search mini-apps", text: $query)
+                ForEach(MiniCatalogue.names.indices, id: \.self) { i in
+                    if query.isEmpty || MiniCatalogue.names[i].localizedCaseInsensitiveContains(query) {
+                        CatalogueRow(name: MiniCatalogue.names[i], description: MiniCatalogue.descriptions[i], symbol: MiniCatalogue.icons[i], installed: MiniCatalogue.installed(installed).contains(MiniCatalogue.names[i])) { toggle(MiniCatalogue.names[i]) }
+                    }
+                }
+                Text("Free, built-in mini-apps. Removing one hides it from the Home Screen and preserves its saved data.").font(.caption).foregroundStyle(.secondary)
+            }
             Section("Catalogue") {
                 ForEach(items, id: \.0) { item in
                     HStack(spacing: 13) {
@@ -1974,7 +2179,7 @@ struct StorePanel: View {
                 }
             }
             Section {
-                Text("This catalogue discovers features already in Thompsons OS. It does not install iPhone apps or distribute IPA files; external apps must be installed separately through their official channels.")
+                Text("Mini-apps are part of Thompsons OS. This does not install separate iPhone apps or distribute IPA files; external apps must be installed separately through their official channels.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -2282,12 +2487,14 @@ struct WidgetsPanel: View {
 }
 
 struct PersonalisationPanel: View {
+    @AppStorage("wallpaperEffects") private var effects = true
+    @AppStorage("iconAppearance") private var iconAppearance = "Gradient"
     @AppStorage("thompsonsWallpaper") private var wallpaper = "Aurora Peaks"
     @AppStorage("thompsonsTheme") private var theme = "Aurora Glass"
     @AppStorage("thompsonsShowClock") private var showClock = true
     @AppStorage("thompsonsReduceMotion") private var reduceMotion = false
-    private let wallpapers = ["Aurora Peaks", "Deep Space", "Sakura Garden", "Emerald Coast", "Golden Dunes", "Glacier Blue", "Midnight City", "Autumn Forest", "Crimson Nebula", "Moonlit Lake"]
-    private let themes = ["Aurora Glass", "Obsidian", "Ocean Luxe", "Sakura Bloom", "Emerald Isle", "Solar Flare", "Arctic Glow", "Cyber Neon", "Royal Amethyst", "Desert Dusk", "Graphite Pro", "Rose Gold"]
+    private let wallpapers = ["Aurora Peaks", "Deep Space", "Sakura Garden", "Emerald Coast", "Golden Dunes", "Glacier Blue", "Midnight City", "Autumn Forest", "Crimson Nebula", "Moonlit Lake", "Soft Graphite", "Ocean Mist"]
+    private let themes = ["Aurora Glass", "Obsidian", "Ocean Luxe", "Sakura Bloom", "Emerald Isle", "Solar Flare", "Arctic Glow", "Cyber Neon", "Royal Amethyst", "Desert Dusk", "Graphite Pro", "Rose Gold", "Copper", "Mint Frost"]
     var body: some View {
         Form {
             Section("Themes") {
@@ -2300,10 +2507,12 @@ struct PersonalisationPanel: View {
                 }
             }
             Section("Desktop behaviour") {
+                Picker("Icon appearance", selection: $iconAppearance) { ForEach(["Gradient","Solid","Outline"], id: \.self) { Text($0) } }
+                Toggle("Wallpaper effects", isOn: $effects)
                 Toggle("Show clock", isOn: $showClock)
                 Toggle("Reduce animations", isOn: $reduceMotion)
             }
-            Section { Text("These controls customise the native Thompsons OS interface. Animated wallpapers and arbitrary app-icon replacement are not currently supported by iOS in this app.").font(.caption).foregroundStyle(.secondary) }
+            Section { Text("Use Home → Edit to change individual app symbols, folders and widget content.").font(.caption).foregroundStyle(.secondary) }
         }
     }
 }
@@ -2786,7 +2995,7 @@ struct SettingsPanel: View {
     @AppStorage("thompsonsWallpaper") private var wallpaper = "Aurora Peaks"
     @AppStorage("thompsonsTheme") private var theme = "Aurora Glass"
 
-    private let themes = ["Aurora Glass", "Obsidian", "Ocean Luxe", "Sakura Bloom", "Emerald Isle", "Solar Flare", "Arctic Glow", "Cyber Neon", "Royal Amethyst", "Desert Dusk", "Graphite Pro", "Rose Gold"]
+    private let themes = ["Aurora Glass", "Obsidian", "Ocean Luxe", "Sakura Bloom", "Emerald Isle", "Solar Flare", "Arctic Glow", "Cyber Neon", "Royal Amethyst", "Desert Dusk", "Graphite Pro", "Rose Gold", "Copper", "Mint Frost"]
 
     var body: some View {
         Form {
@@ -2847,7 +3056,7 @@ struct SettingsPanel: View {
                 Text("Changes the accent colour across the desktop and built-in apps.")
                     .font(.caption).foregroundStyle(.secondary)
                 Picker("Wallpaper", selection: $wallpaper) {
-                    ForEach(["Aurora Peaks", "Deep Space", "Sakura Garden", "Emerald Coast", "Golden Dunes", "Glacier Blue", "Midnight City", "Autumn Forest", "Crimson Nebula", "Moonlit Lake"], id: \.self) { Text($0).tag($0) }
+                    ForEach(["Aurora Peaks", "Deep Space", "Sakura Garden", "Emerald Coast", "Golden Dunes", "Glacier Blue", "Midnight City", "Autumn Forest", "Crimson Nebula", "Moonlit Lake", "Soft Graphite", "Ocean Mist"], id: \.self) { Text($0).tag($0) }
                 }
                 Text("You can also change the wallpaper from Quick settings on the desktop.").font(.caption).foregroundStyle(.secondary)
             }
@@ -3120,8 +3329,8 @@ private struct DeviceTools: View {
     @State private var pending: [String: Any] = [:]
     @State private var confirm = false
     @State private var document = PreferencesFile(data: Data())
-    private let flags = ["featureSplit","featureFolders","featureIcons","featureCache","featureNotices","featureBrowser","featureMonitor","featureBackup","quickAI","autoDesktop","homeWidget","thompsonsFullScreen","expandAppContent","extendSide","extendBottom","thompsonsShowClock","thompsonsReduceMotion","thompsonsHaptics","widgetLarge","widgetBelow"]
-    private let strings = ["thompsonsTheme","thompsonsWallpaper","thompsonsAppOrder","homeDockOrder","folderMap","iconMap","widgetKind"]
+    private let flags = ["wallpaperEffects","featureSplit","featureFolders","featureIcons","featureCache","featureNotices","featureBrowser","featureMonitor","featureBackup","quickAI","autoDesktop","homeWidget","thompsonsFullScreen","expandAppContent","extendSide","extendBottom","thompsonsShowClock","thompsonsReduceMotion","thompsonsHaptics","widgetLarge","widgetBelow"]
+    private let strings = ["miniCatalogueInstalled","iconAppearance","splitAxisPreference","thompsonsTheme","thompsonsWallpaper","thompsonsAppOrder","homeDockOrder","folderMap","iconMap","widgetKind"]
     private let numbers = ["homeColumns","interfacePercent","workspacePercent","homeIconScale"]
     private var keys: [String] { flags + strings + numbers }
     private func read(_ url: URL) throws {
@@ -3376,5 +3585,101 @@ private struct InputCheck: View {
         }
         .onDisappear { speech.stop() }
         .onChange(of: phase) { _, value in if value == .background { speech.stop() } }
+    }
+}
+
+private enum MiniCatalogue {
+    static let names = ["Notes", "Calculator", "Timer"]
+    static let descriptions = ["Write and save quick notes locally", "Basic arithmetic with a running result", "Countdown timer with an end time"]
+    static let icons = ["note.text", "plus.forwardslash.minus", "timer"]
+    static func installed(_ raw: String) -> [String] {
+        let values = Set(raw.split(separator: "|").map(String.init))
+        return names.filter { values.contains($0) }
+    }
+}
+
+private struct MiniNotes: View {
+    @AppStorage("miniNotesText") private var notes = ""
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Quick notes").font(.headline)
+            TextEditor(text: $notes).frame(minHeight: 100)
+                .padding(6).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
+            HStack {
+                Text("Saved on this device").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("Copy") { UIPasteboard.general.string = notes }
+            }
+        }.padding()
+    }
+}
+
+private struct MiniCalculator: View {
+    @State private var first = ""
+    @State private var second = ""
+    @State private var operation = "+"
+    private var result: String {
+        guard let a = Double(first), let b = Double(second), a.isFinite, b.isFinite else { return "Enter two numbers" }
+        let n: Double
+        switch operation {
+        case "-": n = a - b
+        case "×": n = a * b
+        case "÷":
+            guard b != 0 else { return "Cannot divide by zero" }
+            n = a / b
+        default: n = a + b
+        }
+        return n.isFinite ? n.formatted(.number.precision(.fractionLength(0...10))) : "Result out of range"
+    }
+    var body: some View {
+        Form {
+            TextField("First number", text: $first).keyboardType(.numbersAndPunctuation)
+            Picker("Operation", selection: $operation) {
+                ForEach(["+", "-", "×", "÷"], id: \.self) { Text($0) }
+            }.pickerStyle(.segmented)
+            TextField("Second number", text: $second).keyboardType(.numbersAndPunctuation)
+            Text(result).font(.title2.monospacedDigit()).textSelection(.enabled)
+            Button("Clear") { first = ""; second = ""; operation = "+" }
+        }
+    }
+}
+
+private struct MiniTimer: View {
+    @AppStorage("miniTimerEnd") private var end = 0.0
+    @AppStorage("miniTimerMinutes") private var minutes = 5
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { tick in
+            let remaining = Int(max(0, min(86399, ceil(end - tick.date.timeIntervalSince1970))))
+            VStack(spacing: 22) {
+                Text(String(format: "%02d:%02d", remaining / 60, remaining % 60))
+                    .font(.system(size: 48, weight: .semibold, design: .monospaced)).minimumScaleFactor(0.5)
+                    .accessibilityLabel("\(remaining / 60) minutes \(remaining % 60) seconds")
+                if end > 0 && remaining == 0 { Text("Time is up").foregroundStyle(.tint) }
+                Stepper("\(minutes) minutes", value: $minutes, in: 1...120).disabled(remaining > 0)
+                Button(remaining > 0 ? "Stop" : "Start") {
+                    end = remaining > 0 ? 0 : Date.now.timeIntervalSince1970 + Double(minutes * 60)
+                }.buttonStyle(.borderedProminent)
+                Text("Timer continues by clock time when the app is closed. It does not play a background alarm.").font(.caption).foregroundStyle(.secondary)
+            }.padding()
+        }
+    }
+}
+
+private struct CatalogueRow: View {
+    let name: String
+    let description: String
+    let symbol: String
+    let installed: Bool
+    let action: () -> Void
+    var body: some View {
+        HStack {
+            Image(systemName: symbol).font(.title2).foregroundStyle(.tint).frame(width: 36)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name).font(.headline)
+                Text(description).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 4)
+            Button(installed ? "Remove" : "Get", action: action).buttonStyle(.bordered)
+        }.padding(.vertical, 4)
     }
 }
