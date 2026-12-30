@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleDisplayName</key><string>Thompsons AI</string>
+<key>NSMicrophoneUsageDescription</key><string>Record speech only when you activate the microphone for local dictation.</string>
+<key>NSSpeechRecognitionUsageDescription</key><string>Convert your speech to text on your iPhone when on-device recognition is available.</string>
+<key>UILaunchScreen</key><dict/>
+<key>UIApplicationSupportsIndirectInputEvents</key><true/>
+</dict></plist>

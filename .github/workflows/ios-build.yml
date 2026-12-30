@@ -1,15 +1,61 @@
-name: Build Thompsons OS for iPhone — Linux Apps
+name: Build Thompsons Personal AI and Linux edition
 
 on:
   workflow_dispatch:
   push:
-    branches: [ experimental/linux-apps ]
+    branches: [ experimental/personal-ai ]
 
 permissions:
   contents: read
 
 jobs:
-  build:
+  standalone:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate original orb icon
+        run: python3 PersonalAI/generate_icon.py
+      - name: Build standalone on-device AI
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcodebuild -project PersonalAI.xcodeproj -target PersonalAI -configuration Release -sdk iphoneos CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/pa-build" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY='' build
+          test -x "$RUNNER_TEMP/pa-build/PersonalAI.app/PersonalAI"
+          mkdir -p pa-release/Payload
+          ditto "$RUNNER_TEMP/pa-build/PersonalAI.app" pa-release/Payload/PersonalAI.app
+          codesign --force --sign - pa-release/Payload/PersonalAI.app
+          (cd pa-release && /usr/bin/zip -qry ThompsonsAI-unsigned.ipa Payload)
+          unzip -tq pa-release/ThompsonsAI-unsigned.ipa
+          python3 - <<'PY'
+          import zipfile, plistlib
+          with zipfile.ZipFile('pa-release/ThompsonsAI-unsigned.ipa') as z:
+              p=plistlib.loads(z.read('Payload/PersonalAI.app/Info.plist'))
+              assert p['CFBundleIdentifier']=='com.thompsons.personalai'
+              assert p['CFBundleDisplayName']=='Thompsons AI'
+              assert 'NSMicrophoneUsageDescription' in p and 'NSSpeechRecognitionUsageDescription' in p
+          print('Verified standalone AI bundle and permissions.')
+          PY
+          xcrun otool -L pa-release/Payload/PersonalAI.app/PersonalAI | grep FoundationModels
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ThompsonsAI-unsigned-ipa
+          path: pa-release/ThompsonsAI-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7
+      - name: Archive exact standalone source
+        run: |
+          mkdir -p pa-source
+          git archive HEAD | gzip > pa-source/ThompsonsAI-source.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ThompsonsAI-source
+          path: pa-source/
+          if-no-files-found: error
+          retention-days: 7
+  embedded:
+    needs: standalone
     runs-on: xcode-27
     timeout-minutes: 45
     steps:
@@ -57,6 +103,7 @@ jobs:
           test "$(git -C "$RUNNER_TEMP/linuxrunner" rev-parse HEAD)" = daf214f8cc3c97ac2277626e04820e72d0f4ef3b
           git -C "$RUNNER_TEMP/linuxrunner" submodule update --init --recursive --checkout -- deps/libapps deps/libarchive deps/glslang deps/spirv-cross
           python3 LinuxApps/integrate.py "$GITHUB_WORKSPACE" "$RUNNER_TEMP/linuxrunner"
+          python3 PersonalAI/integrate-linux.py "$GITHUB_WORKSPACE" "$RUNNER_TEMP/linuxrunner"
           bash -n "$RUNNER_TEMP/linuxrunner/scripts/build-ipa.sh"
       - name: Prepare existing Thompsons wallpapers
         shell: bash
@@ -76,13 +123,13 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP/linuxrunner"
           export LINUXRUNNER_JIT=NO LINUXRUNNER_VIRGL=NO
-          export BUNDLE_ID=com.thompsons.os ARTIFACT_NAME=ThompsonsOS-unsigned
+          export BUNDLE_ID=com.thompsons.os ARTIFACT_NAME=ThompsonsOS-AI-unsigned
           export RELEASE_DIR="$GITHUB_WORKSPACE/linux-release"
           export THOMPSONS_WALLPAPERS="$RUNNER_TEMP/thompsons-wallpapers"
           scripts/build-ipa.sh --unsigned
-          test -f "$RELEASE_DIR/ThompsonsOS-unsigned.ipa"
-          unzip -tq "$RELEASE_DIR/ThompsonsOS-unsigned.ipa"
-          python3 - "$RELEASE_DIR/ThompsonsOS-unsigned.ipa" <<'PY'
+          test -f "$RELEASE_DIR/ThompsonsOS-AI-unsigned.ipa"
+          unzip -tq "$RELEASE_DIR/ThompsonsOS-AI-unsigned.ipa"
+          python3 - "$RELEASE_DIR/ThompsonsOS-AI-unsigned.ipa" <<'PY'
           import plistlib, sys, zipfile
           with zipfile.ZipFile(sys.argv[1]) as z:
               p=plistlib.loads(z.read("Payload/LinuxRunner.app/Info.plist"))
@@ -98,24 +145,25 @@ jobs:
           set -euo pipefail
           mkdir -p linux-source
           git archive HEAD | gzip > linux-source/ThompsonsOS-source.tar.gz
-          git -C "$RUNNER_TEMP/linuxrunner" add -N app/LinuxRunner/ThompsonsDesktop.swift
+          git -C "$RUNNER_TEMP/linuxrunner" add -N app/LinuxRunner/ThompsonsDesktop.swift app/LinuxRunner/PersonalAICore.swift
           git -C "$RUNNER_TEMP/linuxrunner" diff --binary > linux-source/LinuxRunner-integration.patch
           git -C "$RUNNER_TEMP/linuxrunner" submodule status --recursive > linux-source/pinned-submodules.txt
           cp "$RUNNER_TEMP/linuxrunner/LICENSE.md" "$RUNNER_TEMP/linuxrunner/LICENSE.IOS" "$RUNNER_TEMP/linuxrunner/THIRD_PARTY_NOTICES.md" linux-source/
           cp LinuxApps/README.md linux-source/BUILD-AND-SOURCE.md
+          cp PersonalAI/README.md linux-source/PERSONAL-AI.md
           cp linux-release/source-revision.txt linux-source/
           cp linux-release/source-files.sha256 linux-source/
           curl -fL --retry 3 "https://github.com/mxhm11cr/LinuxRunner/releases/download/v1.1.3/LinuxRunner-1.1.3-source.tar.gz" -o linux-source/LinuxRunner-1.1.3-source.tar.gz
           printf '%s  %s\n' c800493db68e692dced4a07b7be2df91ef58245ce7f08bd0f421d1c2e89b0798 linux-source/LinuxRunner-1.1.3-source.tar.gz | shasum -a 256 -c -
       - uses: actions/upload-artifact@v4
         with:
-          name: ThompsonsOS-unsigned-ipa
-          path: linux-release/ThompsonsOS-unsigned.ipa
+          name: ThompsonsOS-AI-unsigned-ipa
+          path: linux-release/ThompsonsOS-AI-unsigned.ipa
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
-          name: ThompsonsOS-LinuxApps-corresponding-source
+          name: ThompsonsOS-AI-corresponding-source
           path: linux-source/
           if-no-files-found: error
           retention-days: 7
