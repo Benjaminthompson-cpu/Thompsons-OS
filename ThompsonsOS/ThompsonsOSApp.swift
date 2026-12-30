@@ -23,6 +23,7 @@ struct ThompsonsOSApp: App {
 
 // Keep home navigation adaptive to the available safe-area geometry across iPhone Duo poses.
 struct DesktopView: View {
+    @AppStorage("thompsonsFullScreen") private var fullScreen = true
     @AppStorage("thompsonsWallpaper") private var wallpaper = "Aurora Peaks"
     @AppStorage("thompsonsTheme") private var theme = "Aurora Glass"
     @AppStorage("thompsonsShowClock") private var showClock = true
@@ -218,6 +219,8 @@ struct DesktopView: View {
                 }
             }
         }
+        .statusBarHidden(fullScreen)
+        .persistentSystemOverlays(fullScreen ? .hidden : .automatic)
         .tint(themeAccent)
         // Keep controls inside the safe area while extending the surface to the edges.
         .background {
@@ -911,8 +914,6 @@ struct AppWindow: View {
                 }
             }
             .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
-            .padding(.horizontal, 8)
-            .padding(.bottom, 8)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color(uiColor: .systemBackground))
@@ -2249,7 +2250,34 @@ struct TerminalPanel: View {
     }
 }
 
+private struct DisplayMetrics: UIViewRepresentable {
+    @Binding var report: String
+    final class Probe: UIView {
+        var publish: ((String) -> Void)?
+        override func didMoveToWindow() { super.didMoveToWindow(); refresh() }
+        override func layoutSubviews() { super.layoutSubviews(); refresh() }
+        override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); refresh() }
+        func refresh() {
+            guard let window, let scene = window.windowScene else { return }
+            let display = scene.screen.bounds.size
+            let size = window.bounds.size
+            let inset = window.safeAreaInsets
+            let value = "Screen \(Int(display.width)) × \(Int(display.height)) pt\nWindow \(Int(size.width)) × \(Int(size.height)) pt\nRight inset \(Int(inset.right)) pt · Bottom \(Int(inset.bottom)) pt"
+            DispatchQueue.main.async { [weak self] in self?.publish?(value) }
+        }
+    }
+    func makeUIView(context: Context) -> Probe {
+        let probe = Probe()
+        probe.isUserInteractionEnabled = false
+        probe.publish = { if report != $0 { report = $0 } }
+        return probe
+    }
+    func updateUIView(_ view: Probe, context: Context) { view.refresh() }
+}
+
 struct SettingsPanel: View {
+    @AppStorage("thompsonsFullScreen") private var fullScreen = true
+    @State private var metrics = "Measuring display…"
     @AppStorage("thompsonsReduceMotion") private var reduceMotion = false
     @AppStorage("thompsonsShowClock") private var showClock = true
     @AppStorage("thompsonsHaptics") private var haptics = true
@@ -2260,6 +2288,11 @@ struct SettingsPanel: View {
 
     var body: some View {
         Form {
+            Section("Display") {
+                Toggle("Full screen", isOn: $fullScreen)
+                Text(metrics).font(.footnote.monospacedDigit())
+                    .background { DisplayMetrics(report: $metrics) }
+            }
             Section("Desktop") {
                 Toggle("Show desktop clock", isOn: $showClock)
                 Toggle("Reduce animations", isOn: $reduceMotion)
