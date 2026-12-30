@@ -46,6 +46,7 @@ struct DesktopView: View {
     @State private var isWindowMaximized = true
     @StateObject private var handTracking = HandTrackingManager()
     @AppStorage("thompsonsAppOrder") private var savedAppOrder = ""
+    @AppStorage("thompsonsBrowserRequest") private var browserRequest = ""
     private let apps = ["Files", "Browser", "YouTube", "Flixed", "Gallery", "AI Agent", "Store", "Widgets", "Personalisation", "Voice Control", "Hand Control", "Settings", "Terminal", "About"]
     private let wallpapers = ["Aurora Peaks", "Deep Space", "Sakura Garden", "Emerald Coast", "Golden Dunes", "Glacier Blue", "Midnight City", "Autumn Forest", "Crimson Nebula", "Moonlit Lake"]
     private var orderedApps: [String] {
@@ -435,7 +436,15 @@ struct DesktopView: View {
     }
     private func handleVoiceCommand(_ raw: String) {
         let command = raw.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-        if command.contains("go home") || command == "home" || command.contains("show desktop") {
+        if command.hasPrefix("search web for ") || command.hasPrefix("search for ") || command.hasPrefix("look up ") || command.hasPrefix("find online ") || command.hasPrefix("find a stream for ") || command.hasPrefix("where can i watch ") {
+            let prefixes = ["search web for ", "search for ", "look up ", "find online ", "find a stream for ", "where can i watch "]
+            var query = command
+            if let prefix = prefixes.first(where: { query.hasPrefix($0) }) { query = String(query.dropFirst(prefix.count)) }
+            if query.contains("stream") || query.contains("live tv") || query.contains("watch ") { query += " official legal streaming options" }
+            let encoded = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query
+            browserRequest = "https://www.google.com/search?q=" + encoded
+            open("Browser")
+        } else         if command.contains("go home") || command == "home" || command.contains("show desktop") {
             selectedApp = nil; minimizedApps.removeAll(); showLauncher = false
         } else if command.contains("start hand tracking") || command.contains("start hand control") {
             open("Hand Control")
@@ -870,10 +879,11 @@ struct AIAgentPanel: View {
         ("Hi! I'm Thompsons AI Agent. I run locally using built-in commands, so there's no API key, subscription or usage fee. Try asking me to open an app, show notifications, open quick settings, go home, or lock the vault.", false)
     ]
 
-    private let suggestions = ["Open Files", "Open YouTube", "Show notifications", "Open quick settings", "Go home", "Lock vault"]
+    private let suggestions = ["Search web for technology news", "Find a stream for live BBC News", "Where can I watch a film", "Open Files", "Open YouTube", "Show notifications", "Open quick settings", "Go home", "Lock vault"]
 
     private func reply(for text: String) -> String {
         let value = text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        if value.hasPrefix("search ") || value.hasPrefix("look up ") || value.hasPrefix("find online ") || value.hasPrefix("where can i watch ") || value.hasPrefix("find a stream for ") { return "I'll search the web in Thompsons OS Browser, prioritising official streaming sources." }
         if value.contains("open ") {
             let app = value.replacingOccurrences(of: "please ", with: "").components(separatedBy: "open ").last ?? ""
             let known = ["files", "browser", "youtube", "flixed", "gallery", "store", "widgets", "personalisation", "voice control", "hand control", "settings", "terminal", "about", "ai agent"]
@@ -887,7 +897,7 @@ struct AIAgentPanel: View {
         if value.contains("maximi") || value.contains("restore window") { return "Changing the current window size." }
         if value.contains("close") { return "Closing the current app." }
         if value.contains("hand tracking") || value.contains("hand control") { return "Starting or stopping Hand Control. Say “Start hand tracking” or “Stop hand tracking”." }
-        return "I can currently run built-in Thompsons OS commands, not answer open-ended questions like a cloud AI. Try: open an app, show notifications, quick settings, go home, minimise, maximise, close, lock vault, or start/stop hand tracking. More local skills can be added later."
+        return "I can currently run built-in Thompsons OS commands, not answer open-ended questions like a cloud AI. Try: search the web, find official film or live-TV streaming options, open an app, show notifications, quick settings, go home, minimise, maximise, close, lock vault, or start/stop hand tracking. More local skills can be added later."
     }
 
     private func send(_ value: String) {
@@ -1437,6 +1447,7 @@ struct FilesPanel: View {
 }
 
 struct BrowserPanel: View {
+    @AppStorage("thompsonsBrowserRequest") private var browserRequest = ""
     @State private var address = "https://www.google.com"
     @State private var loadedAddress = "https://www.google.com"
     @State private var reloadID = UUID()
@@ -1457,6 +1468,12 @@ struct BrowserPanel: View {
         .padding(.top, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Color(uiColor: .systemBackground))
+        .onChange(of: browserRequest) { _, request in
+            guard !request.isEmpty else { return }
+            address = request
+            loadedAddress = request
+            reloadID = UUID()
+        }
     }
 
     private func loadAddress() {
