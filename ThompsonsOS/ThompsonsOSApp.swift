@@ -372,7 +372,7 @@ struct DesktopView: View {
             selectedApp = nil; minimizedApps.removeAll(); showLauncher = false
         } else if command.contains("open hand control") || command.contains("start hand control") {
             open("Hand Control")
-        } else if command.contains("stop hand control") || command.contains("disable hand tracking") {
+        } else if command.contains("stop hand control") || command.contains("stop hand tracking") || command.contains("disable hand tracking") {
             handTracking.stop()
         } else if command.contains("open launcher") || command.contains("show apps") {
             showLauncher = true; selectedApp = nil
@@ -967,7 +967,7 @@ struct HandControlPanel: View {
                     HStack { Text("Pinch sensitivity").font(.headline); Spacer(); Text("\(Int(sensitivity * 1000))").monospacedDigit().foregroundStyle(.secondary) }
                     Slider(value: $sensitivity, in: 0.035...0.10, step: 0.005)
                         .onChange(of: sensitivity) { _, value in tracker.pinchThreshold = CGFloat(value) }
-                    Text("Move your index finger to move the pointer. Touch thumb and index finger together to select a desktop app. Hold the pinch to grab; release to drop. An open palm returns to the desktop.")
+                    Text("Move your index finger to move the pointer. Touch thumb and index finger together once to select a desktop app. An open palm returns to the desktop. Drag-and-drop and window controls are not supported yet.")
                         .font(.caption).foregroundStyle(.secondary)
                 }.padding(16).frame(maxWidth: .infinity, alignment: .leading).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
                 Label("Camera stays off until you press Start.", systemImage: "hand.raised.fill")
@@ -985,6 +985,7 @@ struct StorePanel: View {
         ("Browser", "Browse the web with the integrated browser", "globe", "Built in"),
         ("Gallery", "Choose and view photos from your library", "photo.on.rectangle", "Built in"),
         ("Terminal", "A safe command-line style simulator", "terminal.fill", "Built in"),
+        ("Hand Control", "Use camera-based hand tracking and pinch gestures", "hand.point.up.left.fill", "Built in"),
         ("YouTube", "Open the mobile YouTube website", "play.rectangle.fill", "Web service"),
         ("Flixed", "Launch the separately installed Flixed app", "tv.fill", "External app")
     ]
