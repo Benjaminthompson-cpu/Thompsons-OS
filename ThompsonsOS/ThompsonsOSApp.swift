@@ -71,7 +71,81 @@ struct DesktopView: View {
     @State private var recentApps: [String] = []
     @State private var launcherSearch = ""
     @State private var showAppSwitcher = false
-    @State private var iconScale = 1.0
+    @AppStorage("homeIconScale") private var iconScale = 1.0
+    @AppStorage("homeColumns") private var homeColumns = 0
+    @AppStorage("homeWidget") private var homeWidget = true
+    @AppStorage("homeDockOrder") private var dockOrder = ""
+    @State private var editingHome = false
+    @State private var resetHome = false
+
+    private var dockApps: [String] {
+        let defaults = ["Browser", "Files", "AI Agent", "Settings", "Clipboard", "Widgets"]
+        let saved = dockOrder.split(separator: "|").map(String.init)
+        return saved.count == 6 && Set(saved).count == 6 && saved.allSatisfy({ apps.contains($0) }) ? saved : defaults
+    }
+
+    private func dockSlot(_ index: Int) -> Binding<String> {
+        Binding(get: { dockApps[index] }, set: { name in
+            var list = dockApps
+            if let other = list.firstIndex(of: name) { list.swapAt(index, other) }
+            else { list[index] = name }
+            dockOrder = list.joined(separator: "|")
+        })
+    }
+
+    private var layoutEditor: some View {
+        NavigationStack {
+            List {
+                Section("Home Screen") {
+                    Picker("Columns", selection: $homeColumns) {
+                        Text("Automatic").tag(0)
+                        ForEach(3...6, id: \.self) { Text(String($0)).tag($0) }
+                    }
+                    Text("Columns adjust to fit narrow screens.").font(.caption).foregroundStyle(.secondary)
+                    Toggle("Show day widget", isOn: $homeWidget)
+                    HStack {
+                        Text("Icon size")
+                        Slider(value: $iconScale, in: 0.75...1.35, step: 0.05)
+                        Text("\(Int((iconScale * 100).rounded()))%").monospacedDigit()
+                    }
+                }
+                Section("Dock") {
+                    ForEach(0..<6, id: \.self) { index in
+                        Picker(index < 4 ? "Slot \(index + 1)" : "Wide only \(index + 1)", selection: dockSlot(index)) {
+                            ForEach(apps, id: \.self) { Text($0).tag($0) }
+                        }
+                    }
+                }
+                Section("Drag to reorder apps") {
+                    ForEach(orderedApps, id: \.self) { app in
+                        Label(app, systemImage: icon(for: app))
+                    }.onMove { offsets, destination in
+                        var order = orderedApps
+                        order.move(fromOffsets: offsets, toOffset: destination)
+                        savedAppOrder = order.joined(separator: "|")
+                    }
+                }
+                Button("Reset Home Screen layout", role: .destructive) { resetHome = true }
+                    .confirmationDialog("Restore the original layout?", isPresented: $resetHome) {
+                        Button("Reset layout", role: .destructive) {
+                            savedAppOrder = ""
+                            dockOrder = ""
+                            homeColumns = 0
+                            homeWidget = true
+                            iconScale = 1
+                        }
+                    }
+            }
+            .environment(\.editMode, .constant(.active))
+            .navigationTitle("Edit Home Screen")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { editingHome = false }
+                }
+            }
+        }
+    }
     @State private var showTaskbarLabels = false
     @State private var desktopLayout = "Adaptive"
     @State private var wifiEnabled = true
@@ -89,7 +163,7 @@ struct DesktopView: View {
         return saved + apps.filter { !saved.contains($0) }
     }
     private func moveApp(_ source: String, before destination: String) {
-        guard source != destination else { return }
+        guard apps.contains(source), source != destination else { return }
         var order = orderedApps
         order.removeAll { $0 == source }
         guard let index = order.firstIndex(of: destination) else { return }
@@ -251,6 +325,7 @@ struct DesktopView: View {
                 }
             }
         }
+        .sheet(isPresented: $editingHome) { layoutEditor }
         .statusBarHidden(fullScreen)
         .persistentSystemOverlays(fullScreen ? .hidden : .automatic)
         .tint(themeAccent)
@@ -266,8 +341,13 @@ struct DesktopView: View {
     private var homeStatusBar: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Thompsons").font(.system(size: 23, weight: .bold, design: .rounded))
-                Text(Date.now.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
+                Text("Thompsons").font(.system(size: 23, weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.65)
+                Button { editingHome = true } label: {
+                    HStack(spacing: 6) {
+                        Label("Edit", systemImage: "pencil")
+                        Text(Date.now.formatted(.dateTime.month(.abbreviated).day()))
+                    }.lineLimit(1).minimumScaleFactor(0.75).padding(.vertical, 5)
+                }.buttonStyle(.plain).accessibilityLabel("Edit Home Screen")
                     .font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.72))
             }
             Spacer()
@@ -439,10 +519,16 @@ struct DesktopView: View {
     }
 
     private func desktopWorkspace(isInnerDisplay: Bool) -> some View {
-        let columns = Array(repeating: GridItem(.flexible(), spacing: isInnerDisplay ? 24 : 13), count: isInnerDisplay ? 6 : 4)
-        return ScrollView(showsIndicators: false) {
+        GeometryReader { area in
+        let gap: CGFloat = isInnerDisplay ? 24 : 13
+        let available = area.size.width - (isInnerDisplay ? 68 : 40)
+        let capacity = max(1, Int((available + gap) / (59 + gap)))
+        let count = min(capacity, homeColumns == 0 ? (isInnerDisplay ? 6 : 4) : homeColumns)
+        let columns = Array(repeating: GridItem(.flexible(), spacing: gap), count: max(1, count))
+        ScrollView(showsIndicators: false) {
             VStack(spacing: 22) {
                 if !showLauncher {
+                    if homeWidget {
                     Button { open("Widgets") } label: {
                         HStack(spacing: 14) {
                             ZStack {
@@ -461,6 +547,7 @@ struct DesktopView: View {
                         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 23, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 23, style: .continuous).stroke(.white.opacity(0.14), lineWidth: 1))
                     }.buttonStyle(.plain)
+                    }
                     LazyVGrid(columns: columns, spacing: isInnerDisplay ? 24 : 19) {
                         ForEach(orderedApps, id: \.self) { app in desktopIcon(app, large: true) }
                     }
@@ -512,12 +599,11 @@ struct DesktopView: View {
             .padding(.top, 12)
             .padding(.bottom, 24)
         }
+        }
     }
 
     private func taskbar(isInnerDisplay: Bool, vertical: Bool) -> some View {
-        let pinned = isInnerDisplay
-            ? ["Browser", "Files", "AI Agent", "Clipboard", "Widgets", "Settings"]
-            : ["Browser", "Files", "AI Agent", "Settings"]
+        let pinned = Array(dockApps.prefix(isInnerDisplay ? 6 : 4))
         return Group {
             if vertical {
                 VStack(spacing: 17) {
