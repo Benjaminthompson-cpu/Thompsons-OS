@@ -67,6 +67,7 @@ private struct ScaledDesktop: View {
 
 // Keep home navigation adaptive to the available safe-area geometry across iPhone Duo poses.
 struct DesktopView: View {
+    @Environment(\.openURL) private var openURL
     @AppStorage("featureVirtualMachines") private var virtualMachinesEnabled = false
     @AppStorage("featureMiniApps") private var miniAppsEnabled = true
     @AppStorage("featureQuickSwitcher") private var quickSwitcherEnabled = true
@@ -295,7 +296,7 @@ struct DesktopView: View {
     @AppStorage("thompsonsAppOrder") private var savedAppOrder = ""
     @AppStorage("thompsonsBrowserRequest") private var browserRequest = ""
     @AppStorage("thompsonsAgentVoiceRequest") private var agentVoiceRequest = ""
-    private let builtInApps = ["Files", "Clipboard", "Browser", "YouTube", "Flixed", "Gallery", "AI Agent", "Store", "Widgets", "Personalisation", "Voice Control", "Hand Control", "Settings", "Terminal", "About"]
+    private let builtInApps = ["Files", "Clipboard", "Browser", "YouTube", "Flixed", "Gallery", "AI Agent", "Dot", "Store", "Widgets", "Personalisation", "Voice Control", "Hand Control", "Settings", "Terminal", "About"]
     private var apps: [String] { builtInApps + (virtualMachinesEnabled ? ["Virtual Machines"] : []) + (miniAppsEnabled ? MiniCatalogue.installed(installedMini) : []) }
     private let wallpapers = ["Aurora Peaks", "Deep Space", "Sakura Garden", "Emerald Coast", "Golden Dunes", "Glacier Blue", "Midnight City", "Autumn Forest", "Crimson Nebula", "Moonlit Lake", "Soft Graphite", "Ocean Mist", "My Photo"]
     private var orderedApps: [String] {
@@ -660,7 +661,7 @@ struct DesktopView: View {
                         Text("Horizontal requires at least 480 points of available width.").font(.caption)
                         if let current = selectedApp {
                             Menu("Add or replace second app") {
-                                ForEach(apps.filter { $0 != current }, id: \.self) { app in
+                                ForEach(apps.filter { $0 != current && $0 != "Dot" }, id: \.self) { app in
                                     Button(app) { secondary = app; split = 0.5; showSwitchSheet = false }
                                 }
                             }
@@ -712,7 +713,7 @@ struct DesktopView: View {
                     onWindowDragChanged: { delta in
                         windowOffset = CGSize(width: dragStart.width + delta.width, height: dragStart.height + delta.height)
                     }, onWindowDragEnded: { dragStart = windowOffset },
-                    partners: allowSplit ? apps.filter { $0 != app } : [], paired: paired,
+                    partners: allowSplit ? apps.filter { $0 != app && $0 != "Dot" } : [], paired: paired,
                     pair: { choice in selectedApp = app; secondary = choice; showingAI = false; split = 0.5 },
                     quickSwitcherEnabled: quickSwitcherEnabled, switchApps: { showSwitchSheet = true },
                     swap: { if let other = secondary, let current = selectedApp { selectedApp = other; secondary = current; split = 1 - split } },
@@ -1028,6 +1029,13 @@ struct DesktopView: View {
     }
     private func open(_ app: String) {
         guard apps.contains(app) else { return }
+        // Dot is an external launcher, not an in-app window or API integration.
+        if app == "Dot" {
+            showLauncher = false
+            showSwitchSheet = false
+            if let url = URL(string: "https://chatgpt.com/dots") { openURL(url) }
+            return
+        }
         showingAI = false
         secondary = nil
         if allowCache, let old = selectedApp, old != app { cached = Array(([old] + cached.filter { $0 != old && $0 != app }).prefix(2)) }
@@ -1106,6 +1114,7 @@ struct DesktopView: View {
         if app == "Virtual Machines" { return "desktopcomputer" }
         if allowIcons, let symbol = mapped(symbols)[app], !symbol.isEmpty { return symbol }
         if let i = MiniCatalogue.names.firstIndex(of: app) { return MiniCatalogue.icons[i] }
+        if app == "Dot" { return "circle.fill" }
         if app == "AI Agent" { return "sparkles" }
         if app == "Clipboard" { return "doc.on.clipboard.fill" }
         if app == "Voice Control" { return "waveform" }
