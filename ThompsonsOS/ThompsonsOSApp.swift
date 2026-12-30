@@ -86,6 +86,7 @@ struct DesktopView: View {
     @State private var initialScale: CGFloat?
     @State private var cached = [String]()
     @State private var browserAlive = false
+    @State private var aiLoaded = false
     @AppStorage("featureNotices") private var noticesEnabled = true
     @AppStorage("osNotices") private var notices = 0
     private func mapped(_ raw: String) -> [String:String] {
@@ -456,6 +457,9 @@ struct DesktopView: View {
             }
         }
         .onChange(of: allowCache) { _, allowed in if !allowed { cached = [] } }
+        .onChange(of: showingAI) { _, shown in if shown { aiLoaded = true } }
+        .onChange(of: selectedApp) { _, app in if app == "AI Agent" { aiLoaded = true } }
+        .onChange(of: secondary) { _, app in if app == "AI Agent" { aiLoaded = true } }
         .onChange(of: quickAI) { _, allowed in if !allowed { showingAI = false } }
         .statusBarHidden(fullScreen)
         .persistentSystemOverlays(fullScreen ? .hidden : .automatic)
@@ -610,7 +614,7 @@ struct DesktopView: View {
         let first = (axis - 14) * share
         let second = axis - 14 - first
         let ratio = floating ? windowScale : (isWindowMaximized ? 1 : 0.86)
-        let visible = apps.filter { $0 == selectedApp || (paired && $0 == secondary) || $0 == "AI Agent" || cached.contains($0) || ($0 == "Browser" && browserAlive) }
+        let visible = apps.filter { $0 == selectedApp || (paired && $0 == secondary) || ($0 == "AI Agent" && (showingAI || aiLoaded)) || (cached.contains($0) && $0 != "Voice Control") || ($0 == "Browser" && browserAlive) }
         ZStack {
             ForEach(visible, id: \.self) { app in
                 let right = paired && secondary == app
@@ -839,11 +843,14 @@ struct DesktopView: View {
     private func animate(_ action: () -> Void) {
         if reduceMotion { action() } else { withAnimation(.spring(response: 0.35)) { action() } }
     }
-    private func handleVoiceCommand(_ raw: String) {
-        let command = raw.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+    private func handleVoiceCommand(_ input: String) {
+        let raw = input.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        let command = raw.lowercased()
         if command.hasPrefix("ask ai agent ") {
-            agentVoiceRequest = String(raw.dropFirst("ask ai agent ".count))
+            aiLoaded = true
             open("AI Agent")
+            let question = String(raw.dropFirst("ask ai agent ".count))
+            DispatchQueue.main.async { agentVoiceRequest = question }
         } else if command == "open ai agent" {
             open("AI Agent")
         } else if command == "open clipboard" || command == "open clipboard manager" {
@@ -1240,58 +1247,80 @@ final class VoiceCommandRecognizer: ObservableObject {
     @Published var status = "Ready to listen"
     private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-GB"))
     private let audioEngine = AVAudioEngine()
+    private var generation = UUID()
+    private var installed = false
+    private var previous: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)?
+    private var active = false
+    @Published var requesting = false
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     var onFinalTranscript: ((String) -> Void)?
 
     @MainActor func start() {
-        guard !isListening else { return }
+        guard !isListening, !requesting else { return }
+        guard Bundle.main.object(forInfoDictionaryKey: "NSMicrophoneUsageDescription") != nil,
+              Bundle.main.object(forInfoDictionaryKey: "NSSpeechRecognitionUsageDescription") != nil else {
+            status = "Host permission information unavailable. Use the command field below."
+            return
+        }
+        let id = UUID()
+        generation = id
+        requesting = true
         status = "Requesting permissions…"
-        SFSpeechRecognizer.requestAuthorization { [weak self] speechStatus in
-            guard let self else { return }
-            guard speechStatus == .authorized else {
-                Task { @MainActor in self.status = "Speech recognition permission was not granted." }
-                return
+        Task { @MainActor [weak self] in
+            let speech = await withCheckedContinuation { continuation in
+                SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
             }
-            AVAudioSession.sharedInstance().requestRecordPermission { granted in
-                Task { @MainActor in
-                    guard granted else { self.status = "Microphone permission was not granted."; return }
-                    self.beginRecognition()
-                }
-            }
+            guard let self, generation == id else { return }
+            defer { if generation == id { requesting = false } }
+            guard speech == .authorized else { status = "Speech recognition unavailable. Check Speech Recognition in iPhone privacy settings."; return }
+            let granted = await AVAudioApplication.requestRecordPermission()
+            guard generation == id else { return }
+            guard granted else { status = "Microphone denied. Check FlekDeck mode and microphone permission."; return }
+            beginRecognition()
         }
     }
 
     private func beginRecognition() {
+        guard let recognizer, recognizer.isAvailable else { status = "Speech recognition unavailable. Use the command field."; return }
+        let id = generation
+        transcript = ""
         task?.cancel(); task = nil
         let audioSession = AVAudioSession.sharedInstance()
         do {
-            try audioSession.setCategory(.record, mode: .measurement, options: [.duckOthers])
-            try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
+            previous = (audioSession.category, audioSession.mode, audioSession.categoryOptions)
+            try audioSession.setCategory(.record, mode: .measurement)
+            try audioSession.setActive(true)
+            active = true
+            guard audioSession.isInputAvailable else { stop(); status = "No microphone input. Use Single Mode or the command field."; return }
             let request = SFSpeechAudioBufferRecognitionRequest()
             request.shouldReportPartialResults = true
             self.request = request
             let input = audioEngine.inputNode
-            input.removeTap(onBus: 0)
-            input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { buffer, _ in
+            let format = input.outputFormat(forBus: 0)
+            guard format.sampleRate > 0, format.channelCount > 0 else { stop(); status = "No usable audio input. Try the command field."; return }
+            input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
                 request.append(buffer)
             }
+            installed = true
             audioEngine.prepare()
             try audioEngine.start()
             isListening = true
             status = "Listening… say a command"
-            task = recognizer?.recognitionTask(with: request) { [weak self] result, error in
+            task = recognizer.recognitionTask(with: request) { [weak self] result, error in
                 guard let self else { return }
                 Task { @MainActor in
+                    guard self.generation == id else { return }
                     if let result {
                         self.transcript = result.bestTranscription.formattedString
                         if result.isFinal {
                             let phrase = self.transcript
-                            self.onFinalTranscript?(phrase)
                             self.stop()
+                            self.onFinalTranscript?(phrase)
+                            return
                         }
                     }
-                    if error != nil { self.stop(); self.status = "Listening stopped. Tap to try again." }
+                    if let error { self.stop(); self.status = error.localizedDescription }
                 }
             }
         } catch {
@@ -1301,10 +1330,20 @@ final class VoiceCommandRecognizer: ObservableObject {
     }
 
     @MainActor func stop() {
-        if audioEngine.isRunning { audioEngine.stop(); audioEngine.inputNode.removeTap(onBus: 0) }
+        generation = UUID()
+        requesting = false
+        if audioEngine.isRunning { audioEngine.stop() }
+        if installed { audioEngine.inputNode.removeTap(onBus: 0); installed = false }
         request?.endAudio(); task?.cancel()
         request = nil; task = nil; isListening = false
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        if active {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            active = false
+        }
+        if let previous {
+            try? AVAudioSession.sharedInstance().setCategory(previous.0, mode: previous.1, options: previous.2)
+            self.previous = nil
+        }
         if status.hasPrefix("Listening") { status = "Ready to listen" }
     }
     deinit { audioEngine.stop(); task?.cancel() }
@@ -1620,6 +1659,18 @@ struct AIAgentPanel: View {
 struct VoiceControlPanel: View {
     let onCommand: (String) -> Void
     @StateObject private var speech = VoiceCommandRecognizer()
+    @State private var command = ""
+    @FocusState private var editing: Bool
+    @Environment(\.scenePhase) private var phase
+    private func run(_ text: String) {
+        let phrase = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !phrase.isEmpty else { return }
+        editing = false
+        speech.stop()
+        command = ""
+        speech.transcript = phrase
+        onCommand(phrase)
+    }
     private let examples = ["Open AI Agent", "Ask AI Agent to research technology news", "Ask AI Agent to find legal live TV options", "Ask AI Agent to open Files", "Open Clipboard", "Open Widgets", "Open Files", "Open YouTube", "Open Hand Control", "Start hand tracking", "Stop hand tracking", "Open quick settings", "Restore window", "Maximise window", "Go home", "Show notifications", "Close app"]
     var body: some View {
         ScrollView {
@@ -1630,23 +1681,31 @@ struct VoiceControlPanel: View {
                     Text("Voice Control").font(.title2.bold())
                     Text(speech.status).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     Button {
-                        if speech.isListening { speech.stop() } else { speech.start() }
+                        if speech.isListening || speech.requesting { speech.stop() } else { editing = false; speech.start() }
                     } label: {
-                        Label(speech.isListening ? "Stop listening" : "Start listening", systemImage: speech.isListening ? "stop.fill" : "mic.fill")
+                        Label(speech.requesting ? "Cancel" : (speech.isListening ? "Stop listening" : "Start listening"), systemImage: speech.isListening ? "stop.fill" : "mic.fill")
                             .font(.headline).frame(maxWidth: .infinity).padding()
                             .background(speech.isListening ? Color.red.opacity(0.18) : Color.accentColor, in: RoundedRectangle(cornerRadius: 15))
                             .foregroundStyle(speech.isListening ? .red : .white)
                     }.buttonStyle(.plain)
                 }.padding(20).frame(maxWidth: .infinity).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 22))
                 VStack(alignment: .leading, spacing: 10) {
+                    Text("Type or dictate").font(.headline)
+                    TextField("Open Files", text: $command)
+                        .focused($editing).textFieldStyle(.roundedBorder).submitLabel(.go)
+                        .onSubmit { run(command) }
+                    Button("Run command") { run(command) }.buttonStyle(.borderedProminent)
+                        .disabled(command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Text("In FlekDeck Parallel Mode, use the keyboard mic if available, type here or tap a command below. Direct listening requires Single Mode.").font(.caption).foregroundStyle(.secondary)
+                    Divider()
                     Text("HEARD").font(.caption.weight(.bold)).tracking(1.5).foregroundStyle(.secondary)
                     Text(speech.transcript.isEmpty ? "Your recognised words will appear here." : speech.transcript)
                         .font(.body).frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
                 }.padding(16).frame(maxWidth: .infinity, alignment: .leading).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("TRY SAYING").font(.caption.weight(.bold)).tracking(1.5).foregroundStyle(.secondary)
+                    Text("TAP TO FILL").font(.caption.weight(.bold)).tracking(1.5).foregroundStyle(.secondary)
                     ForEach(examples, id: \.self) { example in
-                        Label(example, systemImage: "quote.bubble").font(.subheadline).padding(.vertical, 3)
+                        Button { command = example; editing = true } label: { Label(example, systemImage: "quote.bubble").font(.subheadline).padding(.vertical, 6) }
                     }
                 }.padding(16).frame(maxWidth: .infinity, alignment: .leading).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
                 Text("Speech recognition uses Apple's speech service and requires microphone and speech-recognition permission. Availability can depend on your iPhone, language and network. Keep Thompsons OS open while listening.")
@@ -1655,6 +1714,7 @@ struct VoiceControlPanel: View {
         }
         .onAppear { speech.onFinalTranscript = { phrase in onCommand(phrase) } }
         .onDisappear { speech.stop() }
+        .onChange(of: phase) { _, state in if state == .background { speech.stop() } }
     }
 }
 
