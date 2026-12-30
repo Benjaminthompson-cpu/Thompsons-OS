@@ -377,12 +377,6 @@ struct DesktopView: View {
             .allowsHitTesting(selectedApp == app)
             .accessibilityHidden(selectedApp != app)
             .zIndex(selectedApp == app ? 2 : 0)
-            .overlay(alignment: .bottom) {
-                if selectedApp == app {
-                    Capsule().fill(.white.opacity(0.72)).frame(width: 118, height: 5)
-                        .padding(.bottom, 10).allowsHitTesting(false)
-                }
-            }
         }
     }
 
@@ -897,31 +891,28 @@ struct AppWindow: View {
                 .background(.ultraThinMaterial)
                 Divider().overlay(.primary.opacity(0.06))
             }
-            GeometryReader { contentGeometry in
-                Group {
-                    switch name {
-                    case "Files": FilesPanel()
-                    case "Clipboard": ClipboardPanel()
-                    case "Browser": BrowserPanel()
-                    case "YouTube": YouTubePanel()
-                    case "Flixed": FlixedPanel()
-                    case "Gallery": GalleryPanel()
-                    case "Settings": SettingsPanel()
-                    case "Store": StorePanel()
-                    case "Widgets": WidgetsPanel()
-                    case "Personalisation": PersonalisationPanel()
-                    case "AI Agent": AIAgentPanel(onCommand: onVoiceCommand)
-                    case "Voice Control": VoiceControlPanel(onCommand: onVoiceCommand)
-                    case "Hand Control": HandControlPanel(tracker: handTracking)
-                    case "Terminal": TerminalPanel()
-                    default: AboutPanel()
-                    }
+            Group {
+                switch name {
+                case "Files": FilesPanel()
+                case "Clipboard": ClipboardPanel()
+                case "Browser": BrowserPanel()
+                case "YouTube": YouTubePanel()
+                case "Flixed": FlixedPanel()
+                case "Gallery": GalleryPanel()
+                case "Settings": SettingsPanel()
+                case "Store": StorePanel()
+                case "Widgets": WidgetsPanel()
+                case "Personalisation": PersonalisationPanel()
+                case "AI Agent": AIAgentPanel(onCommand: onVoiceCommand)
+                case "Voice Control": VoiceControlPanel(onCommand: onVoiceCommand)
+                case "Hand Control": HandControlPanel(tracker: handTracking)
+                case "Terminal": TerminalPanel()
+                default: AboutPanel()
                 }
-                .frame(width: contentGeometry.size.width, height: contentGeometry.size.height, alignment: .topLeading)
-                .background(Color(uiColor: .systemBackground))
-                .clipped()
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
+            .padding(.horizontal, 8)
+            .padding(.bottom, 8)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color(uiColor: .systemBackground))
@@ -2293,6 +2284,7 @@ struct SettingsPanel: View {
                 Text("Thompsons OS is an independent native iOS project inspired by desktop operating systems.")
             }
         }
+        .contentMargins(.bottom, 20, for: .scrollContent)
     }
 }
 struct VaultArtwork: View {
