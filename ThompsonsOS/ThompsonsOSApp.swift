@@ -887,6 +887,7 @@ struct AIAgentPanel: View {
     let onCommand: (String) -> Void
     @AppStorage("thompsonsAIEndpoint") private var endpoint = ""
     @AppStorage("thompsonsAgentVoiceRequest") private var voiceRequest = ""
+    @AppStorage("thompsonsAIChatHistory") private var savedChatHistory = ""
     @State private var accessToken = ""
     @State private var prompt = ""
     @FocusState private var focusedConnectionField: ConnectionField?
@@ -897,6 +898,29 @@ struct AIAgentPanel: View {
         ("Hi! I'm Thompsons AI Agent. Connect your private Cloudflare Worker below for AI answers and optional live web search. Your backend secrets stay in Cloudflare, not in this app.", false)
     ]
     private let suggestions = ["Research today's technology news", "Find legal ways to watch live BBC News", "Where can I stream a film?", "Explain how hand tracking works", "Open Files", "Show notifications"]
+
+    private func restoreChatHistory() {
+        guard let data = savedChatHistory.data(using: .utf8),
+              let entries = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return }
+        let restored = entries.compactMap { entry -> (String, Bool)? in
+            guard let text = entry["text"] as? String,
+                  let isUser = entry["isUser"] as? Bool else { return nil }
+            return (text, isUser)
+        }
+        if !restored.isEmpty { messages = Array(restored.suffix(100)) }
+    }
+
+    private func persistChatHistory() {
+        let entries = messages.suffix(100).map { ["text": $0.0, "isUser": $0.1] as [String: Any] }
+        guard let data = try? JSONSerialization.data(withJSONObject: entries),
+              let value = String(data: data, encoding: .utf8) else { return }
+        savedChatHistory = value
+    }
+
+    private func clearChatHistory() {
+        messages = [("Hi! I'm Thompsons AI Agent. Connect your private Cloudflare Worker below for AI answers and optional live web search. Your backend secrets stay in Cloudflare, not in this app.", false)]
+        savedChatHistory = ""
+    }
 
     private func send(_ value: String) {
         let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -946,6 +970,11 @@ struct AIAgentPanel: View {
                     Text(connectionMessage.uppercased()).font(.system(size: 8, weight: .bold, design: .rounded)).tracking(0.7).foregroundStyle(.secondary)
                 }
                 Spacer()
+                Button { clearChatHistory() } label: {
+                    Image(systemName: "trash").font(.subheadline).padding(7)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear chat history")
                 Image(systemName: "lock.shield.fill").foregroundStyle(.green)
             }.padding(16)
             VStack(alignment: .leading, spacing: 8) {
@@ -1009,7 +1038,11 @@ struct AIAgentPanel: View {
             }
         }
         .onTapGesture { focusedConnectionField = nil }
-        .onAppear { accessToken = AIAgentTokenStore.shared.read() }
+        .onAppear {
+            accessToken = AIAgentTokenStore.shared.read()
+            restoreChatHistory()
+        }
+        .onChange(of: messages.count) { _, _ in persistChatHistory() }
         .onChange(of: voiceRequest) { _, value in
             guard !value.isEmpty else { return }
             voiceRequest = ""
