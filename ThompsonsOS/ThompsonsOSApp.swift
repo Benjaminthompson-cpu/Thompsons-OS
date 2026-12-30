@@ -208,41 +208,46 @@ struct DesktopView: View {
     @ViewBuilder
     private var quickPanelOverlay: some View {
         if showQuickPanel {
-        VStack(alignment: .leading, spacing: 16) {
-        HStack { Text("Quick settings").font(.headline); Spacer(); Button { showQuickPanel = false } label: { Image(systemName: "xmark.circle.fill") } }
-        Toggle("Reduce animations", isOn: $reduceMotion).tint(.cyan)
-        Toggle("Wi-Fi", isOn: $wifiEnabled).tint(.cyan)
-        Toggle("Bluetooth", isOn: $bluetoothEnabled).tint(.cyan)
-        Toggle("Focus mode", isOn: $focusEnabled).tint(.cyan)
-        Text("Wallpaper").font(.subheadline.weight(.semibold))
-        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-        ForEach(wallpapers, id: \.self) { item in
-        Button { wallpaper = item } label: {
-        HStack { Text(item); Spacer(); if wallpaper == item { Image(systemName: "checkmark") } }
-        .font(.caption.weight(.medium)).padding(10)
-        .background(wallpaper == item ? .white.opacity(0.22) : .white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
-        }.buttonStyle(.plain)
-        }
-        }
-        Divider().overlay(.white.opacity(0.15))
-        Text("Personalisation").font(.subheadline.weight(.semibold))
-        Picker("Desktop layout", selection: $desktopLayout) {
-        Text("Adaptive").tag("Adaptive")
-        Text("Compact").tag("Compact")
-        Text("Spacious").tag("Spacious")
-        }.pickerStyle(.segmented)
-        HStack { Text("Icon size"); Slider(value: $iconScale, in: 0.75...1.35, step: 0.05) }
-        Toggle("Taskbar app labels", isOn: $showTaskbarLabels).tint(.cyan)
-        HStack {
-        Label("Recent", systemImage: "clock")
-        Spacer()
-        Text(recentApps.isEmpty ? "No recent apps" : recentApps.prefix(3).joined(separator: " · ")).font(.caption).lineLimit(1)
-        }.foregroundStyle(.secondary)
-        }
-        .padding(18).foregroundStyle(.white)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22))
-        .padding(.horizontal, 18).frame(maxHeight: .infinity, alignment: .top).padding(.top, 56)
-        .transition(.move(edge: .top).combined(with: .opacity))
+            VStack(alignment: .leading, spacing: 16) {
+                HStack { Text("Control Centre").font(.headline); Spacer(); Button { showQuickPanel = false } label: { Image(systemName: "xmark.circle.fill") } }
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("Screen brightness", systemImage: "sun.max.fill")
+                    Slider(value: Binding(get: { Double(UIScreen.main.brightness) }, set: { UIScreen.main.brightness = CGFloat($0) }), in: 0...1)
+                }
+                Toggle("Reduce animations", isOn: $reduceMotion).tint(.cyan)
+                Toggle("Thompsons focus preference", isOn: $focusEnabled).tint(.cyan)
+                Text("Wi-Fi, Bluetooth and iOS Focus are controlled by iPhone. Thompsons OS cannot switch those system settings directly.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Divider().overlay(.white.opacity(0.15))
+                Text("Wallpaper").font(.subheadline.weight(.semibold))
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                    ForEach(wallpapers, id: \.self) { item in
+                        Button { wallpaper = item } label: {
+                            HStack { Text(item); Spacer(); if wallpaper == item { Image(systemName: "checkmark") } }
+                                .font(.caption.weight(.medium)).padding(10)
+                                .background(wallpaper == item ? .white.opacity(0.22) : .white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                        }.buttonStyle(.plain)
+                    }
+                }
+                Divider().overlay(.white.opacity(0.15))
+                Text("Personalisation").font(.subheadline.weight(.semibold))
+                Picker("Desktop layout", selection: $desktopLayout) {
+                    Text("Adaptive").tag("Adaptive")
+                    Text("Compact").tag("Compact")
+                    Text("Spacious").tag("Spacious")
+                }.pickerStyle(.segmented)
+                HStack { Text("Icon size"); Slider(value: $iconScale, in: 0.75...1.35, step: 0.05) }
+                Toggle("Taskbar app labels", isOn: $showTaskbarLabels).tint(.cyan)
+                HStack {
+                    Label("Recent", systemImage: "clock")
+                    Spacer()
+                    Text(recentApps.isEmpty ? "No recent apps" : recentApps.prefix(3).joined(separator: " · ")).font(.caption).lineLimit(1)
+                }.foregroundStyle(.secondary)
+            }
+            .padding(18).foregroundStyle(.white)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22))
+            .padding(.horizontal, 18).frame(maxHeight: .infinity, alignment: .top).padding(.top, 56)
+            .transition(.move(edge: .top).combined(with: .opacity))
         }
     }
 
@@ -1812,6 +1817,7 @@ extension URL {
 struct FilesPanel: View {
     @State private var showingImporter = false
     @State private var files: [URL] = []
+    @State private var previewURL: URL?
     @State private var message: String?
     @State private var searchText = ""
     @State private var sortByName = true
@@ -1855,6 +1861,8 @@ struct FilesPanel: View {
                                 }
                             }
                             Spacer()
+                            Button { previewURL = file } label: { Image(systemName: "eye").foregroundStyle(.tint) }.buttonStyle(.plain)
+                                .accessibilityLabel("Preview file")
                             Button { toggleFavourite(file) } label: { Image(systemName: favourites.contains(file.lastPathComponent) ? "star.fill" : "star").foregroundStyle(favourites.contains(file.lastPathComponent) ? .yellow : .secondary) }.buttonStyle(.plain)
                         }
                     }
@@ -1864,6 +1872,7 @@ struct FilesPanel: View {
             if let message { Text(message).font(.caption).foregroundStyle(.secondary) }
         }
         .onAppear(perform: refresh)
+        .quickLookPreview($previewURL)
         .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             do {
                 for source in try result.get() {
