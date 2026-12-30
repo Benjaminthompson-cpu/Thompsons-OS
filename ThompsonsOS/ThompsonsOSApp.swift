@@ -888,28 +888,31 @@ struct AppWindow: View {
                 .background(.ultraThinMaterial)
                 Divider().overlay(.primary.opacity(0.06))
             }
-            Group {
-                switch name {
-                case "Files": FilesPanel()
-                case "Clipboard": ClipboardPanel()
-                case "Browser": BrowserPanel()
-                case "YouTube": YouTubePanel()
-                case "Flixed": FlixedPanel()
-                case "Gallery": GalleryPanel()
-                case "Settings": SettingsPanel()
-                case "Store": StorePanel()
-                case "Widgets": WidgetsPanel()
-                case "Personalisation": PersonalisationPanel()
-                case "AI Agent": AIAgentPanel(onCommand: onVoiceCommand)
-                case "Voice Control": VoiceControlPanel(onCommand: onVoiceCommand)
-                case "Hand Control": HandControlPanel(tracker: handTracking)
-                case "Terminal": TerminalPanel()
-                default: AboutPanel()
+            GeometryReader { contentGeometry in
+                Group {
+                    switch name {
+                    case "Files": FilesPanel()
+                    case "Clipboard": ClipboardPanel()
+                    case "Browser": BrowserPanel()
+                    case "YouTube": YouTubePanel()
+                    case "Flixed": FlixedPanel()
+                    case "Gallery": GalleryPanel()
+                    case "Settings": SettingsPanel()
+                    case "Store": StorePanel()
+                    case "Widgets": WidgetsPanel()
+                    case "Personalisation": PersonalisationPanel()
+                    case "AI Agent": AIAgentPanel(onCommand: onVoiceCommand)
+                    case "Voice Control": VoiceControlPanel(onCommand: onVoiceCommand)
+                    case "Hand Control": HandControlPanel(tracker: handTracking)
+                    case "Terminal": TerminalPanel()
+                    default: AboutPanel()
+                    }
                 }
+                .frame(width: contentGeometry.size.width, height: contentGeometry.size.height, alignment: .topLeading)
+                .background(Color(uiColor: .systemBackground))
+                .clipped()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(uiColor: .systemBackground))
-            .clipped()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color(uiColor: .systemBackground))
