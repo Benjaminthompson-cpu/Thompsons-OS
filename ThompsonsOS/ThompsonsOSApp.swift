@@ -941,7 +941,7 @@ struct AIAgentPanel: View {
                     messages.append((answer, false))
                     connectionMessage = "Connected · AI and web research ready"
                 } else {
-                    messages.append(((object?["error"] as? String) ?? "The backend returned HTTP \\(http.statusCode).", false))
+                    messages.append(((object?["error"] as? String) ?? "The backend returned HTTP \(http.statusCode).", false))
                     connectionMessage = "Backend request failed"
                 }
             } catch {
