@@ -144,26 +144,7 @@ struct DesktopView: View {
                     }
                     .font(.subheadline).padding(.horizontal, 18).padding(.vertical, 12).background(.ultraThinMaterial)
                 }
-                ForEach(apps, id: \.self) { app in
-                    AppWindow(name: app, handTracking: handTracking, isMaximized: isWindowMaximized, onMinimize: { minimizeApp() }, onToggleMaximize: { withAnimation(.spring(response: 0.3)) { isWindowMaximized.toggle() } }, onClose: { closeApp() }, onVoiceCommand: { handleVoiceCommand($0) })
-                        .frame(width: selectedApp == app && !isWindowMaximized ? geometry.size.width * 0.92 : geometry.size.width, height: selectedApp == app && !isWindowMaximized ? geometry.size.height * 0.84 : geometry.size.height)
-                        .clipShape(RoundedRectangle(cornerRadius: isWindowMaximized ? 0 : 22))
-                        .background(Color(uiColor: .systemBackground))
-                        .opacity(selectedApp == app ? 1 : 0)
-                        .allowsHitTesting(selectedApp == app)
-                        .accessibilityHidden(selectedApp != app)
-                        .zIndex(selectedApp == app ? 2 : 0)
-                        .ignoresSafeArea()
-                        .overlay(alignment: .bottom) {
-                            if selectedApp == app {
-                                Capsule()
-                                    .fill(.white.opacity(0.72))
-                                    .frame(width: 118, height: 5)
-                                    .padding(.bottom, 10)
-                                    .allowsHitTesting(false)
-                            }
-                        }
-                }
+                appWindows(in: geometry)
             }
             .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
             .clipped()
@@ -253,21 +234,7 @@ struct DesktopView: View {
                 }.padding(18).foregroundStyle(.white).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22)).padding(.horizontal, 18).frame(maxHeight: .infinity, alignment: .top).padding(.top, 56)
             }
             }
-            if handTracking.isRunning {
-                VStack(alignment: .trailing, spacing: 8) {
-                    HandCameraPreview(session: handTracking.captureSession)
-                        .frame(width: 132, height: 82).clipShape(RoundedRectangle(cornerRadius: 12))
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.45), lineWidth: 1))
-                    Text("HAND CONTROL ACTIVE").font(.system(size: 8, weight: .bold, design: .rounded)).tracking(1)
-                }.padding(.top, 12).padding(.trailing, 12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).allowsHitTesting(false).zIndex(39)
-                GeometryReader { pointerGeometry in
-                    Circle().fill(Color.cyan.opacity(0.22)).frame(width: 42, height: 42)
-                        .overlay(Circle().stroke(.white, lineWidth: 2).padding(5))
-                        .overlay(Circle().fill(handTracking.isPinching ? Color.green : Color.cyan).frame(width: 8, height: 8))
-                        .position(x: handTracking.normalizedPoint.x * pointerGeometry.size.width, y: handTracking.normalizedPoint.y * pointerGeometry.size.height)
-                        .allowsHitTesting(false)
-                }.zIndex(40)
-            }
+            handTrackingOverlay
         }
         .onChange(of: handTracking.isRunning) { _, running in
                 if running && selectedApp == "Hand Control" {
@@ -295,6 +262,61 @@ struct DesktopView: View {
                     .transition(.opacity)
                     .zIndex(50)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func appWindows(in geometry: GeometryProxy) -> some View {
+        ForEach(apps, id: \.self) { app in
+            AppWindow(
+                name: app,
+                handTracking: handTracking,
+                isMaximized: isWindowMaximized,
+                onMinimize: { minimizeApp() },
+                onToggleMaximize: { withAnimation(.spring(response: 0.3)) { isWindowMaximized.toggle() } },
+                onClose: { closeApp() },
+                onVoiceCommand: { handleVoiceCommand($0) }
+            )
+            .frame(
+                width: selectedApp == app && !isWindowMaximized ? geometry.size.width * 0.92 : geometry.size.width,
+                height: selectedApp == app && !isWindowMaximized ? geometry.size.height * 0.84 : geometry.size.height
+            )
+            .clipShape(RoundedRectangle(cornerRadius: isWindowMaximized ? 0 : 22))
+            .background(Color(uiColor: .systemBackground))
+            .opacity(selectedApp == app ? 1 : 0)
+            .allowsHitTesting(selectedApp == app)
+            .accessibilityHidden(selectedApp != app)
+            .zIndex(selectedApp == app ? 2 : 0)
+            .ignoresSafeArea()
+            .overlay(alignment: .bottom) {
+                if selectedApp == app {
+                    Capsule().fill(.white.opacity(0.72)).frame(width: 118, height: 5)
+                        .padding(.bottom, 10).allowsHitTesting(false)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var handTrackingOverlay: some View {
+        if handTracking.isRunning {
+            VStack(alignment: .trailing, spacing: 8) {
+                HandCameraPreview(session: handTracking.captureSession)
+                    .frame(width: 132, height: 82).clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.45), lineWidth: 1))
+                Text("HAND CONTROL ACTIVE").font(.system(size: 8, weight: .bold, design: .rounded)).tracking(1)
+            }
+            .padding(.top, 12).padding(.trailing, 12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            .allowsHitTesting(false).zIndex(39)
+            GeometryReader { pointerGeometry in
+                Circle().fill(Color.cyan.opacity(0.22)).frame(width: 42, height: 42)
+                    .overlay(Circle().stroke(.white, lineWidth: 2).padding(5))
+                    .overlay(Circle().fill(handTracking.isPinching ? Color.green : Color.cyan).frame(width: 8, height: 8))
+                    .position(x: handTracking.normalizedPoint.x * pointerGeometry.size.width, y: handTracking.normalizedPoint.y * pointerGeometry.size.height)
+                    .allowsHitTesting(false)
+            }
+            .zIndex(40)
         }
     }
 
