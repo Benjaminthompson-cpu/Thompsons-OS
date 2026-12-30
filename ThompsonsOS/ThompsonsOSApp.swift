@@ -303,7 +303,6 @@ struct DesktopView: View {
         }.padding(18).foregroundStyle(.white).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22)).padding(.horizontal, 18).frame(maxHeight: .infinity, alignment: .top).padding(.top, 56)
         }
         }
-    }
 
     @ViewBuilder
     private func appWindows(in geometry: GeometryProxy) -> some View {
