@@ -30,3 +30,8 @@ Choose Cloud, create a free API key on https://openrouter.ai/keys and paste it o
 ### 1.4.1 cloud diagnostics
 
 Adds zero-priced model selection from the public catalog, a fixed free Gemma model choice and automatic free router, explicit connection test, HTTP status / sanitized provider errors, finish-reason diagnostics and larger response budget with reasoning disabled where supported. No raw API credential or prompts in logs. Only literal `openrouter/free` or validated `:free` model IDs with zero-price routing; no paid fallback. A positive cost response disables cloud mode. Provider availability is not guaranteed.
+
+
+## Version 1.5: optional Groq Free provider
+
+Choose OpenRouter or Groq explicitly. OpenRouter retains its zero-price router/variants and adds a read-only key quota check. Groq provides hosted GPT-OSS 120B and 20B through its official HTTPS chat-completions endpoint; the user must use the Free plan with no payment method and explicitly confirm again each app session, since Groq's API cannot guarantee a zero-dollar request if the account has been upgraded to a paid plan. No paid tools, no purchasing, no automatic cross-provider failover or background model requests. Each provider receives only the current question with selected files/sources. Separate securely stored keys. Both providers have their own account-level quotas, not unlimited. Groq account setup https://console.groq.com/keys, billing docs https://console.groq.com/docs/billing-faqs, data policy https://console.groq.com/docs/your-data.
