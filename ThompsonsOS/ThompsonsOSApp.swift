@@ -178,9 +178,9 @@ struct DesktopView: View {
                     } else {
                         let point = handTracking.normalizedPoint
                         if !isWindowMaximized && point.y > 0.055 && point.y < 0.19 {
-                            isHandDraggingWindow = true
+                            if !activateHandControl(at: point, size: geometry.size) { isHandDraggingWindow = true }
                         } else {
-                            activateHandControl(at: point, size: geometry.size)
+                            _ = activateHandControl(at: point, size: geometry.size)
                         }
                     }
                 }
@@ -483,10 +483,11 @@ struct DesktopView: View {
         }
         if orderedApps.indices.contains(index) { open(orderedApps[index]) }
     }
-    private func activateHandControl(at normalizedPoint: CGPoint, size: CGSize) {
-        guard size.width > 0, size.height > 0 else { return }
+    @discardableResult
+    private func activateHandControl(at normalizedPoint: CGPoint, size: CGSize) -> Bool {
+        guard size.width > 0, size.height > 0 else { return false }
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }
-        guard let window = scene?.windows.first(where: \\.isKeyWindow) ?? scene?.windows.first else { return }
+        guard let window = scene?.windows.first(where: \\.isKeyWindow) ?? scene?.windows.first else { return false }
         let localPoint = CGPoint(x: normalizedPoint.x * size.width, y: normalizedPoint.y * size.height)
         let screenPoint = window.convert(localPoint, to: nil)
         var matches: [(NSObject, CGFloat)] = []
@@ -508,7 +509,9 @@ struct DesktopView: View {
         if let target = matches.sorted(by: { $0.1 < $1.1 }).first?.0 {
             _ = target.accessibilityActivate()
             UISelectionFeedbackGenerator().selectionChanged()
+            return true
         }
+        return false
     }
 
     private func open(_ app: String) {
