@@ -478,7 +478,7 @@ struct DesktopView: View {
         let pinned = isInnerDisplay
             ? ["Browser", "Files", "AI Agent", "Clipboard", "Widgets", "Settings"]
             : ["Browser", "Files", "AI Agent", "Settings"]
-        Group {
+        return Group {
             if vertical {
                 VStack(spacing: 17) {
                     ForEach(pinned, id: \.self) { app in dockIconButton(app, size: 43) }
