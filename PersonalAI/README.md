@@ -20,3 +20,18 @@ The Learn screen is an opt-in foreground public research queue. Enter public top
 ## Version 1.1.1: Live research
 
 The Live research button fetches a public topic via Wikipedia or static text from a user-entered HTTPS page, then attaches a short source excerpt and retrieval time to the local AI question. Only the explicit public topic is sent to Wikipedia; an explicit URL sends a normal page request with no cookies, login, JavaScript or third-party subresource loading. Cross-site redirects and local/onion addresses are not supported. Public text/JSON only, bounded download and prompt size, errors reported rather than fabricating results. This is not a general live search engine, breaking-news or financial-data feed; the external Search Web button remains available. Site content is untrusted reference data and does not override model instructions. No inference is sent outside the device.
+
+
+## Version 1.4: free hosted models without large downloads
+
+Choose Cloud, create a free API key on https://openrouter.ai/keys and paste it only inside the app's SecureField. The key is kept in iOS Keychain, this-device-only and accessible when unlocked. The app uses the fixed HTTPS OpenRouter chat completions endpoint and exclusively `openrouter/free`, `provider.max_price` at zero for prompt, completion and request, no paid models/plugins/fallback, `data_collection: deny`, ephemeral networking and no redirects. The user explicitly enables Cloud. Only their current question and deliberately attached source or file are sent; saved private notes and prior history are not automatically transmitted. Local Apple AI remains for private chat, local tools, and fallback if the free service fails. Free quota is provider-controlled (normally 50 requests per day without purchased credits), not unlimited. No card, subscriptions or model weight downloads are required by the app. Use provider privacy controls and do not send sensitive data. No cloud requests in the background. Official docs: https://openrouter.ai/docs/guides/routing/routers/free-router and https://openrouter.ai/docs/guides/routing/provider-selection and https://openrouter.ai/docs/guides/privacy/data-collection.
+
+
+### 1.4.1 cloud diagnostics
+
+Adds zero-priced model selection from the public catalog, a fixed free Gemma model choice and automatic free router, explicit connection test, HTTP status / sanitized provider errors, finish-reason diagnostics and larger response budget with reasoning disabled where supported. No raw API credential or prompts in logs. Only literal `openrouter/free` or validated `:free` model IDs with zero-price routing; no paid fallback. A positive cost response disables cloud mode. Provider availability is not guaranteed.
+
+
+## Version 1.5: optional Groq Free provider
+
+Choose OpenRouter or Groq explicitly. OpenRouter retains its zero-price router/variants and adds a read-only key quota check. Groq provides hosted GPT-OSS 120B and 20B through its official HTTPS chat-completions endpoint; the user must use the Free plan with no payment method and explicitly confirm again each app session, since Groq's API cannot guarantee a zero-dollar request if the account has been upgraded to a paid plan. No paid tools, no purchasing, no automatic cross-provider failover or background model requests. Each provider receives only the current question with selected files/sources. Separate securely stored keys. Both providers have their own account-level quotas, not unlimited. Groq account setup https://console.groq.com/keys, billing docs https://console.groq.com/docs/billing-faqs, data policy https://console.groq.com/docs/your-data.
