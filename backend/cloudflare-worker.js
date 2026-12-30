@@ -30,11 +30,27 @@ function safeEqual(a, b) {
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") return json({ ok: true });
-    if (request.method !== "POST") return json({ error: "Use POST for AI requests." }, 405);
+
+    const url = new URL(request.url);
+    if (request.method === "GET" && url.pathname === "/health") {
+      return json({
+        ok: true,
+        service: "Thompsons OS AI backend",
+        worker: "running",
+        checks: {
+          appBearerTokenConfigured: Boolean(env.APP_BEARER_TOKEN),
+          openAIKeyConfigured: Boolean(env.OPENAI_API_KEY)
+        },
+        model: MODEL
+      });
+    }
+
+    if (request.method !== "POST") return json({ error: "Use POST for AI requests, or GET /health for status." }, 405);
 
     const auth = request.headers.get("Authorization") || "";
     const supplied = auth.startsWith("Bearer ") ? auth.slice(7) : "";
     if (!env.APP_BEARER_TOKEN || !safeEqual(supplied, env.APP_BEARER_TOKEN)) {
+      console.error("AI request rejected: APP_BEARER_TOKEN missing or does not match.");
       return json({ error: "Unauthorised. Check the private app access token." }, 401);
     }
     if (!env.OPENAI_API_KEY) return json({ error: "The backend OpenAI secret has not been configured." }, 503);
