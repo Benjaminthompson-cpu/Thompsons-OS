@@ -268,7 +268,8 @@ struct DesktopView: View {
                         .allowsHitTesting(false)
                 }.zIndex(40)
             }
-            .onChange(of: handTracking.isRunning) { _, running in
+        }
+        .onChange(of: handTracking.isRunning) { _, running in
                 if running && selectedApp == "Hand Control" {
                     minimizedApps.insert("Hand Control")
                     selectedApp = nil
