@@ -81,6 +81,8 @@ struct DesktopView: View {
     @State private var windowScale: CGFloat = 0.82
     @State private var initialScale: CGFloat?
     @State private var cached = [String]()
+    @State private var browserAlive = false
+    @AppStorage("osNotices") private var notices = 0
     private func mapped(_ raw: String) -> [String:String] {
         (try? JSONDecoder().decode([String:String].self, from: Data(raw.utf8))) ?? [:]
     }
@@ -94,7 +96,7 @@ struct DesktopView: View {
     private var homeGroups: [String:String] {
         mapped(folders).mapValues { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
     }
-    private var designOptions: some View {
+    @ViewBuilder private var designOptions: some View {
         Section("Widget") {
             Picker("Content", selection: $widgetKind) {
                 ForEach(["Day","Clock","Calendar"], id: \.self) { Text($0) }
@@ -284,7 +286,8 @@ struct DesktopView: View {
     }
     private func closeApp() {
         handTracking.stop()
-        if let app = selectedApp { minimizedApps.remove(app) }
+        if selectedApp == "Browser" { browserAlive = false }
+        if let app = selectedApp { minimizedApps.remove(app); cached.removeAll { $0 == app } }
         if reduceMotion { selectedApp = nil }
         else { withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { selectedApp = nil } }
         isWindowMaximized = true
@@ -428,7 +431,11 @@ struct DesktopView: View {
                 }
             }
         }
-        .onChange(of: selectedApp) { _, app in if app == nil { secondary = nil; showingAI = false } }
+        .onChange(of: selectedApp) { _, app in
+            if app == "Browser" { browserAlive = true }
+            if app == nil { secondary = nil; showingAI = false }
+        }
+        .onChange(of: secondary) { _, app in if app == "Browser" { browserAlive = true } }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in cached = [] }
         .sheet(isPresented: $editingHome) { layoutEditor }
         .statusBarHidden(fullScreen)
@@ -531,6 +538,10 @@ struct DesktopView: View {
         HStack { Text("Notification centre").font(.headline); Spacer(); Button { showNotifications = false } label: { Image(systemName: "xmark.circle.fill") } }
         VStack(alignment: .leading, spacing: 10) {
         Label("Notification centre", systemImage: "bell.badge.fill").font(.subheadline.weight(.semibold))
+        if notices > 0 {
+            Button("AI replies: \(notices) · Open chat") { notices = 0; showNotifications = false; open("AI Agent") }
+            Button("Clear notifications") { notices = 0 }
+        }
         Text("Your Thompsons OS activity and quick actions appear here. iOS push notifications are not mirrored into this panel.")
         .font(.caption).foregroundStyle(.secondary)
         HStack {
@@ -569,7 +580,7 @@ struct DesktopView: View {
         }
         }
 
-    private func appWindows(in geometry: GeometryProxy) -> some View {
+    @ViewBuilder private func appWindows(in geometry: GeometryProxy) -> some View {
         let size = geometry.size
         let wide = size.width >= 660
         let paired = selectedApp != nil && secondary != nil && secondary != selectedApp
@@ -580,7 +591,7 @@ struct DesktopView: View {
         let first = (axis - 14) * share
         let second = axis - 14 - first
         let ratio = floating ? windowScale : (isWindowMaximized ? 1 : 0.86)
-        let visible = apps.filter { $0 == selectedApp || (paired && $0 == secondary) || $0 == "AI Agent" || cached.contains($0) }
+        let visible = apps.filter { $0 == selectedApp || (paired && $0 == secondary) || $0 == "AI Agent" || cached.contains($0) || ($0 == "Browser" && browserAlive) }
         ZStack {
             ForEach(visible, id: \.self) { app in
                 let right = paired && secondary == app
@@ -596,6 +607,7 @@ struct DesktopView: View {
                     onMinimize: { if right { secondary = nil } else { minimizeApp() } },
                     onToggleMaximize: { isWindowMaximized.toggle() },
                     onClose: {
+                        if app == "Browser" { browserAlive = false; cached.removeAll { $0 == app } }
                         if right { secondary = nil }
                         else if paired, let other = secondary { open(other) }
                         else { closeApp() }
@@ -1303,6 +1315,7 @@ struct AIAgentPanel: View {
     let onCommand: (String) -> Void
     @AppStorage("thompsonsAIEndpoint") private var endpoint = ""
     @AppStorage("thompsonsAgentVoiceRequest") private var voiceRequest = ""
+    @AppStorage("osNotices") private var notices = 0
     @AppStorage("thompsonsAIChatHistory") private var savedChatHistory = ""
     @AppStorage("thompsonsAIConversationActive") private var conversationActive = true
     @AppStorage("thompsonsAIShowSuggestions") private var showSuggestions = true
@@ -1386,6 +1399,7 @@ struct AIAgentPanel: View {
                 let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
                 if http.statusCode == 200, let answer = object?["reply"] as? String {
                     messages.append((answer, false))
+                    notices = min(99, notices + 1)
                     connectionMessage = (object?["webSearch"] as? Bool == true) ? "Connected · web research used" : "Connected · ready"
                 } else {
                     messages.append(((object?["error"] as? String) ?? "The backend returned HTTP \(http.statusCode).", false))
@@ -2368,7 +2382,7 @@ struct BrowserPanel: View {
                 }
             }
         }
-        .onChange(of: browserRequest) { _, value in if !value.isEmpty { navigate(value) } }
+        .onChange(of: browserRequest, initial: true) { _, value in if !value.isEmpty { navigate(value); browserRequest = "" } }
         .sheet(isPresented: $manager) {
             NavigationStack {
                 List {
@@ -2934,6 +2948,7 @@ private enum DeviceCheck {
 }
 
 private struct ProtectedDesktop: View {
+    @AppStorage("osNotices") private var notices = 0
     @AppStorage("osLock") var enabled = false
     @Environment(\.scenePhase) var phase
     @State private var unlocked = false
@@ -2951,7 +2966,7 @@ private struct ProtectedDesktop: View {
                             Text(tick.date, style: .time).font(.system(size: 54, weight: .bold))
                         }
                         Text("Thompsons OS")
-                        Text("Unlock to view notifications").font(.footnote)
+                        Text(notices > 0 ? "AI replies: \(notices) · Unlock to view" : "No new notifications").font(.footnote)
                         Button("Unlock") {
                             Task {
                                 do { unlocked = try await DeviceCheck.verify() }
