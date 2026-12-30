@@ -20,3 +20,9 @@ The Learn screen is an opt-in foreground public research queue. Enter public top
 ## Version 1.2 experimental model runtime
 
 On iOS 27, use Models to switch between Apple local AI and MLX local inference. The app links MLX Swift LM 3.32.3, Swift Hugging Face 0.9.0, Swift Transformers 1.3.0. Choose a model explicitly to download its public weights, then prompt and generate locally. Qwen 3.5 2B, Qwen3 4B, Qwen3 8B quantized public MLX conversions are selected according to available process RAM and storage; 8B may not fit on iPhone. No cloud inference or model weights bundled. Use Wi-Fi. The Apple model remains the fallback. This experimental branch first validates the standalone build; the embedded integration follows after the device test. Upstream model cards: https://huggingface.co/mlx-community/Qwen3.5-2B-4bit, https://huggingface.co/mlx-community/Qwen3-4B-4bit, https://huggingface.co/mlx-community/Qwen3-8B-4bit. Third-party license files are included in compiled app and source artifact.
+
+
+## Version 1.3: combined downloadable models and Live research
+
+
+The Live research button fetches a public topic via Wikipedia or static text from a user-entered HTTPS page, then attaches a short source excerpt and retrieval time to the local AI question. Only the explicit public topic is sent to Wikipedia; an explicit URL sends a normal page request with no cookies, login, JavaScript or third-party subresource loading. Cross-site redirects and local/onion addresses are not supported. Public text/JSON only, bounded download and prompt size, errors reported rather than fabricating results. This is not a general live search engine, breaking-news or financial-data feed; the external Search Web button remains available. Site content is untrusted reference data and does not override model instructions. No inference is sent outside the device.
