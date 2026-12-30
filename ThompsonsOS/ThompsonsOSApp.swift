@@ -1777,7 +1777,8 @@ final class HandTrackingManager: NSObject, ObservableObject {
     @Published var isPinching = false
     @Published var gestureSequence = 0
     @Published var lastGesture: Gesture = .pinch
-    let captureSession = AVCaptureSession()
+    private(set) lazy var captureSession = AVCaptureSession()
+    private var sessionRequested = false
     private let sessionQueue = DispatchQueue(label: "com.thompsons.handtracking.session")
     private let visionQueue = DispatchQueue(label: "com.thompsons.handtracking.vision", qos: .userInitiated)
     private let frameProcessor = HandFrameProcessor()
@@ -1826,6 +1827,8 @@ final class HandTrackingManager: NSObject, ObservableObject {
     }
 
     @MainActor private func configureAndStart() {
+        _ = captureSession
+        sessionRequested = true
         status = "Starting camera…"
         sessionQueue.async { [weak self] in
             guard let self else { return }
@@ -1869,7 +1872,9 @@ final class HandTrackingManager: NSObject, ObservableObject {
     }
 
     @MainActor func stop() {
-        sessionQueue.async { [weak self] in self?.captureSession.stopRunning() }
+        if sessionRequested {
+            sessionQueue.async { [weak self] in self?.captureSession.stopRunning() }
+        }
         visionQueue.async { [weak self] in self?.frameProcessor.reset() }
         isRunning = false
         isPinching = false
@@ -2766,6 +2771,7 @@ private struct DisplayMetrics: UIViewRepresentable {
 
 struct SettingsPanel: View {
     @State private var showFeatures = false
+    @AppStorage("showLaunchCheck") private var showLaunchCheck = false
     @AppStorage("expandAppContent") private var expandAppContent = false
     @AppStorage("extendSide") private var extendSide = false
     @AppStorage("extendBottom") private var extendBottom = false
@@ -2793,6 +2799,7 @@ struct SettingsPanel: View {
                     }
                 }
                 .sheet(isPresented: $showFeatures) { FeatureControls() }
+                Toggle("Show startup check on launch", isOn: $showLaunchCheck)
             }
             Section("Display") {
                 Toggle("Full screen", isOn: $fullScreen)
@@ -3063,7 +3070,7 @@ private struct ProtectedDesktop: View {
     var body: some View {
         Group {
             if !enabled || unlocked {
-                ScaledDesktop()
+                LaunchCheck()
             } else {
                 ZStack {
                     LinearGradient(colors: [.indigo, .black], startPoint: .topLeading, endPoint: .bottomTrailing).ignoresSafeArea()
@@ -3296,5 +3303,78 @@ private struct FeatureControls: View {
                 Text(target ? "App Lock will stay unchanged." : "Split view and private tabs will close. Inactive apps may lose unsaved work. Saved layouts, bookmarks and App Lock will stay intact.")
             }
         }
+    }
+}
+
+
+private struct LaunchCheck: View {
+    @AppStorage("showLaunchCheck") private var alwaysCheck = false
+    @AppStorage("launchCheck118Passed") private var passed = false
+    @AppStorage("desktopStarting") private var pending = false
+    @State private var opening = false
+    @State private var testing = false
+    @State private var ready = false
+
+    var body: some View {
+        Group {
+            if ready {
+                ScaledDesktop()
+                    .task {
+                        do { try await Task.sleep(for: .seconds(4)) } catch { return }
+                        pending = false
+                        passed = true
+                    }
+            } else if testing {
+                InputCheck { testing = false }
+            } else {
+                ScrollView {
+                    VStack(spacing: 20) {
+                        Image(systemName: "desktopcomputer").font(.system(size: 44)).foregroundStyle(.mint)
+                        Text("Thompsons OS").font(.largeTitle.bold())
+                        Text("Startup check · 118").foregroundStyle(.secondary)
+                        if pending && !opening {
+                            Text("The last Home Screen launch didn’t finish. You can test speech separately.")
+                        }
+                        Button("Open Home Screen") { opening = true }
+                            .buttonStyle(.borderedProminent)
+                        Button("Test microphone and speech") { testing = true }
+                            .buttonStyle(.bordered)
+                        Text("The test displays your words without running commands. After a successful launch this screen is skipped unless enabled in Settings.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }.multilineTextAlignment(.center).padding(28).padding(.top, 36)
+                }
+                .disabled(opening)
+                .onAppear { if passed && !pending && !alwaysCheck { opening = true } }
+                .task(id: opening) {
+                    guard opening else { return }
+                    pending = true
+                    await Task.yield()
+                    if !Task.isCancelled { ready = true }
+                }
+            }
+        }
+    }
+}
+
+private struct InputCheck: View {
+    let back: () -> Void
+    @StateObject private var speech = VoiceCommandRecognizer()
+    @Environment(\.scenePhase) private var phase
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 20) {
+                Text("Speech test").font(.title.bold())
+                Text("Tap Start, then say “Open Files”. Apple speech recognition may use the network. No command will run.")
+                Text(speech.status).foregroundStyle(.mint)
+                Text(speech.transcript).font(.headline)
+                Button(speech.requesting || speech.isListening ? "Stop" : "Start") {
+                    if speech.requesting || speech.isListening { speech.stop() }
+                    else { speech.start() }
+                }.buttonStyle(.borderedProminent)
+                Button("Back to startup check") { speech.stop(); back() }
+            }.multilineTextAlignment(.center).padding(28).padding(.top, 36)
+        }
+        .onDisappear { speech.stop() }
+        .onChange(of: phase) { _, value in if value == .background { speech.stop() } }
     }
 }
