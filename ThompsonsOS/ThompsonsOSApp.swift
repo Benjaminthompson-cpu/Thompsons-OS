@@ -66,6 +66,7 @@ private struct ScaledDesktop: View {
 
 // Keep home navigation adaptive to the available safe-area geometry across iPhone Duo poses.
 struct DesktopView: View {
+    @Environment(\.openURL) private var openURL
     @AppStorage("featureSplit") private var allowSplit = true
     @AppStorage("featureFolders") private var allowFolders = true
     @AppStorage("featureIcons") private var allowIcons = true
@@ -272,7 +273,7 @@ struct DesktopView: View {
     @AppStorage("thompsonsAppOrder") private var savedAppOrder = ""
     @AppStorage("thompsonsBrowserRequest") private var browserRequest = ""
     @AppStorage("thompsonsAgentVoiceRequest") private var agentVoiceRequest = ""
-    private let apps = ["Files", "Clipboard", "Browser", "YouTube", "Flixed", "Gallery", "AI Agent", "Store", "Widgets", "Personalisation", "Voice Control", "Hand Control", "Settings", "Terminal", "About"]
+    private let apps = ["Files", "Clipboard", "Browser", "YouTube", "Flixed", "Gallery", "AI Agent", "Dot", "Store", "Widgets", "Personalisation", "Voice Control", "Hand Control", "Settings", "Terminal", "About"]
     private let wallpapers = ["Aurora Peaks", "Deep Space", "Sakura Garden", "Emerald Coast", "Golden Dunes", "Glacier Blue", "Midnight City", "Autumn Forest", "Crimson Nebula", "Moonlit Lake"]
     private var orderedApps: [String] {
         let saved = savedAppOrder.split(separator: "|").map(String.init).filter { apps.contains($0) }
@@ -638,7 +639,7 @@ struct DesktopView: View {
                     onWindowDragChanged: { delta in
                         windowOffset = CGSize(width: dragStart.width + delta.width, height: dragStart.height + delta.height)
                     }, onWindowDragEnded: { dragStart = windowOffset },
-                    partners: allowSplit ? apps.filter { $0 != app } : [], paired: paired,
+                    partners: allowSplit ? apps.filter { $0 != app && $0 != "Dot" } : [], paired: paired,
                     pair: { choice in selectedApp = app; secondary = choice; showingAI = false; split = 0.5 })
                     .frame(width: w, height: h)
                     .background(Color(uiColor: .systemBackground))
@@ -943,6 +944,12 @@ struct DesktopView: View {
     }
 
     private func open(_ app: String) {
+        // Dot is an external launcher, not an in-app window or API integration.
+        if app == "Dot" {
+            showLauncher = false
+            if let url = URL(string: "https://chatgpt.com/dots") { openURL(url) }
+            return
+        }
         showingAI = false
         secondary = nil
         if allowCache, let old = selectedApp, old != app { cached = [old] }
@@ -1018,6 +1025,7 @@ struct DesktopView: View {
     }
     private func icon(for app: String) -> String {
         if allowIcons, let symbol = mapped(symbols)[app], !symbol.isEmpty { return symbol }
+        if app == "Dot" { return "circle.fill" }
         if app == "AI Agent" { return "sparkles" }
         if app == "Clipboard" { return "doc.on.clipboard.fill" }
         if app == "Voice Control" { return "waveform" }
