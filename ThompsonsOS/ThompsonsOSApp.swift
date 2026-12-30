@@ -1543,6 +1543,184 @@ struct ClipboardPanel: View {
     }
 }
 
+private struct OpenMeteoForecast: Decodable {
+    struct Current: Decodable {
+        let temperature_2m: Double
+        let apparent_temperature: Double
+        let weather_code: Int
+        let wind_speed_10m: Double
+    }
+    struct Daily: Decodable {
+        let time: [String]
+        let weather_code: [Int]
+        let temperature_2m_max: [Double]
+        let temperature_2m_min: [Double]
+    }
+    let current: Current
+    let daily: Daily
+}
+
+@MainActor
+private final class WeatherLocationModel: NSObject, ObservableObject, CLLocationManagerDelegate {
+    @Published var forecast: OpenMeteoForecast?
+    @Published var status = "Tap below to get a local forecast."
+    @Published var isLoading = false
+    private let manager = CLLocationManager()
+    override init() {
+        super.init()
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyKilometer
+    }
+    func requestWeather() {
+        guard CLLocationManager.locationServicesEnabled() else {
+            status = "Location Services are turned off on this iPhone."
+            return
+        }
+        isLoading = true
+        switch manager.authorizationStatus {
+        case .authorizedAlways, .authorizedWhenInUse:
+            status = "Finding your location…"
+            manager.requestLocation()
+        case .denied, .restricted:
+            isLoading = false
+            status = "Location permission is off. Enable it in iPhone Settings."
+        case .notDetermined:
+            status = "Requesting location permission…"
+            manager.requestWhenInUseAuthorization()
+        @unknown default:
+            isLoading = false
+            status = "Location permission is unavailable."
+        }
+    }
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        if manager.authorizationStatus == .authorizedAlways || manager.authorizationStatus == .authorizedWhenInUse {
+            manager.requestLocation()
+        } else if manager.authorizationStatus == .denied || manager.authorizationStatus == .restricted {
+            isLoading = false
+            status = "Location permission is off. Enable it in iPhone Settings."
+        }
+    }
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        isLoading = false
+        status = "Couldn't get your location. Try again."
+    }
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard let location = locations.last else {
+            isLoading = false
+            status = "Location unavailable."
+            return
+        }
+        fetch(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude)
+    }
+    private func fetch(latitude: Double, longitude: Double) {
+        var components = URLComponents(string: "https://api.open-meteo.com/v1/forecast")!
+        components.queryItems = [
+            URLQueryItem(name: "latitude", value: String(latitude)),
+            URLQueryItem(name: "longitude", value: String(longitude)),
+            URLQueryItem(name: "current", value: "temperature_2m,apparent_temperature,weather_code,wind_speed_10m"),
+            URLQueryItem(name: "daily", value: "weather_code,temperature_2m_max,temperature_2m_min"),
+            URLQueryItem(name: "forecast_days", value: "7"),
+            URLQueryItem(name: "timezone", value: "auto")
+        ]
+        guard let url = components.url else {
+            isLoading = false
+            status = "Couldn't build the weather request."
+            return
+        }
+        Task {
+            do {
+                let (data, response) = try await URLSession.shared.data(from: url)
+                guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+                forecast = try JSONDecoder().decode(OpenMeteoForecast.self, from: data)
+                status = "Live forecast · Open-Meteo"
+            } catch {
+                status = "Weather couldn't load. Check your internet connection."
+            }
+            isLoading = false
+        }
+    }
+}
+
+private struct WeatherCard: View {
+    @StateObject private var model = WeatherLocationModel()
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Live weather", systemImage: "cloud.sun.fill").font(.headline)
+                Spacer()
+                if model.isLoading { ProgressView() }
+            }
+            if let forecast = model.forecast {
+                HStack(spacing: 14) {
+                    Image(systemName: weatherSymbol(forecast.current.weather_code))
+                        .font(.system(size: 42)).foregroundStyle(.tint)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("\(Int(forecast.current.temperature_2m.rounded()))°")
+                            .font(.system(size: 38, weight: .light, design: .rounded))
+                        Text(weatherDescription(forecast.current.weather_code)).font(.subheadline.weight(.medium))
+                        Text("Feels like \(Int(forecast.current.apparent_temperature.rounded()))° · Wind \(Int(forecast.current.wind_speed_10m.rounded())) km/h")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                ForEach(forecast.daily.time.indices, id: \.self) { index in
+                    HStack {
+                        Text(dayLabel(forecast.daily.time[index])).frame(width: 48, alignment: .leading)
+                        Image(systemName: weatherSymbol(forecast.daily.weather_code[index])).frame(width: 28)
+                        Spacer()
+                        Text("\(Int(forecast.daily.temperature_2m_min[index].rounded()))°").foregroundStyle(.secondary)
+                        Text("\(Int(forecast.daily.temperature_2m_max[index].rounded()))°").fontWeight(.semibold)
+                    }.font(.caption)
+                }
+            } else {
+                Text("Get a live local forecast and 7-day outlook. Your location is only used to request weather.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Text(model.status).font(.caption2).foregroundStyle(.secondary)
+            Button { model.requestWeather() } label: {
+                Label(model.forecast == nil ? "Use my location" : "Refresh forecast", systemImage: "location.fill")
+                    .font(.subheadline.weight(.semibold))
+            }.buttonStyle(.borderedProminent).disabled(model.isLoading)
+            Text("Weather by Open-Meteo. No API key or subscription required.")
+                .font(.caption2).foregroundStyle(.tertiary)
+        }.padding(18).frame(maxWidth: .infinity, alignment: .leading)
+            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
+    }
+    private func dayLabel(_ value: String) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd"
+        guard let date = formatter.date(from: value) else { return value }
+        return date.formatted(.dateTime.weekday(.abbreviated))
+    }
+    private func weatherDescription(_ code: Int) -> String {
+        switch code {
+        case 0: return "Clear"
+        case 1: return "Mostly clear"
+        case 2: return "Partly cloudy"
+        case 3: return "Overcast"
+        case 45, 48: return "Fog"
+        case 51, 53, 55, 56, 57: return "Drizzle"
+        case 61, 63, 65, 66, 67: return "Rain"
+        case 71, 73, 75, 77: return "Snow"
+        case 80, 81, 82: return "Rain showers"
+        case 85, 86: return "Snow showers"
+        case 95, 96, 99: return "Thunderstorm"
+        default: return "Conditions unavailable"
+        }
+    }
+    private func weatherSymbol(_ code: Int) -> String {
+        switch code {
+        case 0: return "sun.max.fill"
+        case 1, 2: return "cloud.sun.fill"
+        case 3: return "cloud.fill"
+        case 45, 48: return "cloud.fog.fill"
+        case 51...67, 80...82: return "cloud.rain.fill"
+        case 71...77, 85, 86: return "cloud.snow.fill"
+        case 95...99: return "cloud.bolt.rain.fill"
+        default: return "cloud.fill"
+        }
+    }
+}
+
 struct WidgetsPanel: View {
     @State private var now = Date()
     @State private var batteryLevel = UIDevice.current.batteryLevel
@@ -1588,12 +1766,7 @@ struct WidgetsPanel: View {
                         Text("Battery level is unavailable on this device.").font(.caption).foregroundStyle(.secondary)
                     }
                 }.padding(18).frame(maxWidth: .infinity, alignment: .leading).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
-                VStack(alignment: .leading, spacing: 8) {
-                    Label("Weather", systemImage: "cloud.sun.fill").font(.headline)
-                    Text("Open the Weather service to view the current forecast. Thompsons OS does not currently retrieve live weather data itself.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Link(destination: URL(string: "https://weather.com")!) { Label("Open weather forecast", systemImage: "arrow.up.right").font(.subheadline.weight(.semibold)) }
-                }.padding(18).frame(maxWidth: .infinity, alignment: .leading).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
+                WeatherCard()
             }.padding()
         }
         .onAppear { UIDevice.current.isBatteryMonitoringEnabled = true; refreshDevice() }
