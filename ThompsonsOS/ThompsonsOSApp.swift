@@ -962,6 +962,7 @@ struct AppSheet: Identifiable {
 }
 
 struct AppWindow: View {
+    @AppStorage("expandAppContent") private var expandAppContent = false
     let name: String
     let handTracking: HandTrackingManager
     let isMaximized: Bool
@@ -1041,6 +1042,7 @@ struct AppWindow: View {
                 default: AboutPanel()
                 }
             }
+            .ignoresSafeArea(.container, edges: expandAppContent ? .horizontal : [])
             .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -2173,7 +2175,7 @@ struct BrowserPanel: View {
                 TextField("Enter website address", text: $address)
                     .textInputAutocapitalization(.never).keyboardType(.URL).autocorrectionDisabled()
                     .textFieldStyle(.roundedBorder).submitLabel(.go).onSubmit(loadAddress)
-                Button(action: loadAddress) { Image(systemName: "arrow.go").padding(10) }
+                Button(action: loadAddress) { Text("Go").fontWeight(.semibold).foregroundStyle(.black) }
                     .buttonStyle(.borderedProminent)
             }.padding(.horizontal)
             WebView(address: loadedAddress, reloadID: reloadID)
@@ -2201,18 +2203,41 @@ struct BrowserPanel: View {
     }
 }
 
+final class AppContentWebView: WKWebView {
+    var useFullWidth = false {
+        didSet {
+            guard useFullWidth != oldValue else { return }
+            safeAreaInsetsDidChange()
+            setNeedsLayout()
+        }
+    }
+
+    override var safeAreaInsets: UIEdgeInsets {
+        var insets = super.safeAreaInsets
+        if useFullWidth {
+            insets.left = 0
+            insets.right = 0
+        }
+        return insets
+    }
+}
+
 struct WebView: UIViewRepresentable {
+    @AppStorage("expandAppContent") private var expandAppContent = false
+
     let address: String
     let reloadID: UUID
-    func makeUIView(context: Context) -> WKWebView {
+    func makeUIView(context: Context) -> AppContentWebView {
         let configuration = WKWebViewConfiguration()
         configuration.allowsInlineMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = []
-        let view = WKWebView(frame: .zero, configuration: configuration)
+        let view = AppContentWebView(frame: .zero, configuration: configuration)
         view.allowsBackForwardNavigationGestures = true
         return view
     }
-    func updateUIView(_ view: WKWebView, context: Context) {
+    func updateUIView(_ view: AppContentWebView, context: Context) {
+        view.useFullWidth = expandAppContent
+        view.scrollView.contentInsetAdjustmentBehavior = expandAppContent ? .never : .automatic
         guard context.coordinator.lastID != reloadID else { return }
         context.coordinator.lastID = reloadID
         if let url = URL(string: address) { view.load(URLRequest(url: url)) }
@@ -2239,7 +2264,7 @@ struct YouTubePanel: View {
                     .submitLabel(.go)
                     .onSubmit(loadAddress)
                 Button(action: loadAddress) {
-                    Image(systemName: "arrow.go").padding(10)
+                    Text("Go").fontWeight(.semibold).foregroundStyle(.black)
                 }
                 .buttonStyle(.borderedProminent)
             }
@@ -2404,6 +2429,7 @@ private struct DisplayMetrics: UIViewRepresentable {
 }
 
 struct SettingsPanel: View {
+    @AppStorage("expandAppContent") private var expandAppContent = false
     @AppStorage("extendSide") private var extendSide = false
     @AppStorage("extendBottom") private var extendBottom = false
     @AppStorage("thompsonsFullScreen") private var fullScreen = true
@@ -2423,6 +2449,9 @@ struct SettingsPanel: View {
         Form {
             Section("Display") {
                 Toggle("Full screen", isOn: $fullScreen)
+                Toggle("Extend app content", isOn: $expandAppContent)
+                Text("Use the available width inside apps, including Browser and YouTube. Sites can still set their own margins.")
+                    .font(.caption).foregroundStyle(.secondary)
                 if fullScreen {
                     Toggle("Extend to right edge", isOn: $extendSide)
                     Toggle("Extend to bottom edge", isOn: $extendBottom)
@@ -2430,6 +2459,7 @@ struct SettingsPanel: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Button("Reset display settings") {
+                    expandAppContent = false
                     extendSide = false
                     extendBottom = false
                     zoom = 100
