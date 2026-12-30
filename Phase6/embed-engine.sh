@@ -8,6 +8,7 @@ UTM_URL=https://github.com/utmapp/UTM/releases/download/v4.6.5/UTM-SE.ipa
 QEMU_SOURCE=https://github.com/utmapp/qemu/releases/download/v9.1.2-utm/qemu-9.1.2-utm.tar.xz
 UTM_SOURCE=https://github.com/utmapp/UTM/archive/refs/tags/v4.6.5.tar.gz
 curl --fail --location --retry 3 --max-time 600 "$UTM_URL" -o "$WORK/upstream.ipa"
+printf '%s  %s\n' '3c2161d9ba15d716aa98d6ef87e5d5c4c4378f22d84766f05c1f74d01d850cb0' "$WORK/upstream.ipa" | shasum -a 256 -c -
 test "$(wc -c < "$WORK/upstream.ipa" | tr -d ' ')" = 216524247
 unzip -tq "$WORK/upstream.ipa"
 shasum -a 256 "$WORK/upstream.ipa" | tee "$APP/Phase6Notices/upstream-sha256.txt"
@@ -67,6 +68,15 @@ cp Phase6/README.md "$APP/Phase6Notices/README.md"
 git archive --format=tar.gz -o "$WORK/corresponding-source/ThompsonsOS-source.tar.gz" HEAD
 cp "$APP/Phase6Notices/"* "$WORK/corresponding-source/"
 cp "$WORK/engine-symbols.txt" "$WORK/corresponding-source/"
-# Preserve upstream source delivery info and patch/build scripts. The remaining
-# third-party dependency source URLs and pinned revisions are in upstream-sources.txt.
+python3 Phase6/collect-sources.py "$WORK/corresponding-source" "$APP/Phase6Notices/upstream-sources.txt"
+cp "$WORK/corresponding-source/dependency-manifest.json" "$APP/Phase6Notices/"
+# Check the exact C ABI from the source accompanying this binary release.
+python3 - "$WORK/corresponding-source/qemu-9.1.2-utm.tar.xz" <<'PY'
+import sys, tarfile
+with tarfile.open(sys.argv[1]) as archive:
+    header = archive.extractfile("qemu-9.1.2-utm/include/sysemu/sysemu.h").read().decode()
+    for declaration in ["void qemu_init(int argc, char **argv);", "int qemu_main_loop(void);", "void qemu_cleanup(int);"]:
+        assert declaration in header, declaration
+print("Verified QEMU 9.1.2 shared-library ABI.")
+PY
 (cd "$WORK/corresponding-source" && shasum -a 256 *.tar.* > SHA256SUMS)

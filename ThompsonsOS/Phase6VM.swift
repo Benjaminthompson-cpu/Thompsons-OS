@@ -126,9 +126,8 @@ final class Phase6VM: ObservableObject {
             "-serial", "chardev:guest",
             "-qmp", "unix:\(qmp),server=on,wait=off"]
         let path = engine.path
-        DispatchQueue.global(qos: .userInitiated).async {
-            let result = Self.runEngine(path, arguments)
-            DispatchQueue.main.async { self.finished(result) }
+        P6QemuRunner.start(path, arguments: arguments) { result in
+            Task { @MainActor in self.finished(result) }
         }
         Task {
             // The guest starts paused; wait for both serial and QMP before cont.
@@ -143,37 +142,6 @@ final class Phase6VM: ObservableObject {
             }
             if active { status = "QEMU did not expose its sockets within 30 seconds. Close and reopen Thompsons OS if stuck." }
         }
-    }
-
-    // UTM SE v4.6.5's published shared-library entry point ABI, as used by
-    // its UTMQemuSystem. Never start an executable or request JIT.
-    nonisolated private static func runEngine(_ path: String, _ arguments: [String]) -> String {
-        guard let library = dlopen(path, RTLD_LOCAL | RTLD_NOW) else {
-            return dlerror().map { String(cString: $0) } ?? "dlopen failed"
-        }
-        guard let initPointer = dlsym(library, "qemu_init"),
-              let loopPointer = dlsym(library, "qemu_main_loop"),
-              let cleanupPointer = dlsym(library, "qemu_cleanup") else {
-            return "UTM SE framework does not expose the expected shared-library ABI."
-        }
-        typealias Init = @convention(c) (Int32, UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?, UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?) -> Int32
-        typealias Entry = @convention(c) () -> Void
-        let initVM = unsafeBitCast(initPointer, to: Init.self)
-        let loop = unsafeBitCast(loopPointer, to: Entry.self)
-        let cleanup = unsafeBitCast(cleanupPointer, to: Entry.self)
-        var argv = arguments.map { strdup($0) } + [nil]
-        var env: [UnsafeMutablePointer<CChar>?] = [nil]
-        defer { for item in argv { free(item) } }
-        let code = argv.withUnsafeMutableBufferPointer { args in
-            env.withUnsafeMutableBufferPointer { vars in
-                initVM(Int32(arguments.count), args.baseAddress, vars.baseAddress)
-            }
-        }
-        guard code == 0 else { return "QEMU initialization returned \(code)." }
-        loop()
-        cleanup()
-        // QEMU contains process-global state. Do not unload or reinitialize it.
-        return "QEMU exited. Relaunch Thompsons OS before starting another VM."
     }
 
     private func connect(_ path: String, control: Bool) {
