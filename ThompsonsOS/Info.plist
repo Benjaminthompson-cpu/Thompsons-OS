@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>NSCameraUsageDescription</key>
+    <string>Thompsons OS uses the camera only when you start Hand Control to track hand gestures.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Thompsons OS uses the microphone to listen for voice commands when you turn on Voice Control.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
