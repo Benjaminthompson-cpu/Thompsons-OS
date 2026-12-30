@@ -43,8 +43,9 @@ struct DesktopView: View {
     @State private var bluetoothEnabled = true
     @State private var focusEnabled = false
     @State private var isWindowMaximized = true
+    @StateObject private var handTracking = HandTrackingManager()
     @AppStorage("thompsonsAppOrder") private var savedAppOrder = ""
-    private let apps = ["Files", "Browser", "YouTube", "Flixed", "Gallery", "Store", "Widgets", "Personalisation", "Voice Control", "Settings", "Terminal", "About"]
+    private let apps = ["Files", "Browser", "YouTube", "Flixed", "Gallery", "Store", "Widgets", "Personalisation", "Voice Control", "Hand Control", "Settings", "Terminal", "About"]
     private let wallpapers = ["Aurora Peaks", "Deep Space", "Sakura Garden", "Emerald Coast", "Golden Dunes", "Glacier Blue", "Midnight City", "Autumn Forest", "Crimson Nebula", "Moonlit Lake"]
     private var orderedApps: [String] {
         let saved = savedAppOrder.split(separator: "|").map(String.init).filter { apps.contains($0) }
@@ -250,8 +251,27 @@ struct DesktopView: View {
                 }.padding(18).foregroundStyle(.white).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22)).padding(.horizontal, 18).frame(maxHeight: .infinity, alignment: .top).padding(.top, 56)
             }
             }
+            if handTracking.isRunning {
+                GeometryReader { pointerGeometry in
+                    Circle().fill(Color.cyan.opacity(0.22)).frame(width: 42, height: 42)
+                        .overlay(Circle().stroke(.white, lineWidth: 2).padding(5))
+                        .overlay(Circle().fill(handTracking.isPinching ? Color.green : Color.cyan).frame(width: 8, height: 8))
+                        .position(x: handTracking.normalizedPoint.x * pointerGeometry.size.width, y: handTracking.normalizedPoint.y * pointerGeometry.size.height)
+                        .allowsHitTesting(false)
+                }.zIndex(40)
+            }
         }
         .ignoresSafeArea()
+        .onChange(of: handTracking.gestureSequence) { _, _ in
+            if handTracking.lastGesture == .openPalm {
+                selectedApp = nil; minimizedApps.removeAll(); showLauncher = false; showQuickPanel = false; showNotifications = false
+            } else if handTracking.lastGesture == .pinch && selectedApp == nil {
+                handTap(at: handTracking.normalizedPoint, size: geometry.size, isInnerDisplay: isInnerDisplay)
+            }
+        }
+        .onAppear {
+            handTracking.onGesture = { _, _ in }
+        }
         .tint(themeAccent)
         .overlay {
             if vaultEnabled && !vaultUnlocked {
@@ -336,6 +356,10 @@ struct DesktopView: View {
         let command = raw.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
         if command.contains("go home") || command == "home" || command.contains("show desktop") {
             selectedApp = nil; minimizedApps.removeAll(); showLauncher = false
+        } else if command.contains("open hand control") || command.contains("start hand control") {
+            open("Hand Control")
+        } else if command.contains("stop hand control") || command.contains("disable hand tracking") {
+            handTracking.stop()
         } else if command.contains("open launcher") || command.contains("show apps") {
             showLauncher = true; selectedApp = nil
         } else if command.contains("lock vault") || command.contains("lock screen") {
@@ -353,6 +377,21 @@ struct DesktopView: View {
             let match = apps.first { $0.lowercased() == requested || $0.lowercased().replacingOccurrences(of: " ", with: "") == requested.replacingOccurrences(of: " ", with: "") }
             if let match { open(match) }
         }
+    }
+    private func handTap(at point: CGPoint, size: CGSize, isInnerDisplay: Bool) {
+        guard size.width > 0, size.height > 0 else { return }
+        let x = max(0, min(0.999, point.x))
+        let y = max(0, min(0.999, point.y))
+        let index: Int
+        if isInnerDisplay {
+            let column = min(2, Int(x * 3))
+            let row = max(0, Int((y - 0.12) / 0.17))
+            index = row * 3 + column
+        } else {
+            let row = max(0, Int((y - 0.10) / 0.18))
+            index = x < 0.5 ? row : orderedApps.count - min(4, orderedApps.count) + row
+        }
+        if orderedApps.indices.contains(index) { open(orderedApps[index]) }
     }
     private func open(_ app: String) {
         recentApps.removeAll { $0 == app }
@@ -410,6 +449,7 @@ struct DesktopView: View {
     }
     private func icon(for app: String) -> String {
         if app == "Voice Control" { return "waveform" }
+        if app == "Hand Control" { return "hand.point.up.left.fill" }
         if app == "YouTube" { return "play.rectangle.fill" }
         if app == "Flixed" { return "tv.fill" }
         switch theme {
@@ -544,6 +584,7 @@ struct AppWindow: View {
         case "Widgets": return "square.grid.2x2.fill"
         case "Personalisation": return "paintpalette.fill"
         case "Voice Control": return "waveform"
+        case "Hand Control": return "hand.point.up.left.fill"
         case "Terminal": return "terminal.fill"
         default: return "info.circle.fill"
         }
@@ -599,6 +640,7 @@ struct AppWindow: View {
                 case "Widgets": WidgetsPanel()
                 case "Personalisation": PersonalisationPanel()
                 case "Voice Control": VoiceControlPanel(onCommand: onVoiceCommand)
+                case "Hand Control": HandControlPanel(tracker: handTracking)
                 case "Terminal": TerminalPanel()
                 default: AboutPanel()
                 }
@@ -730,6 +772,196 @@ struct VoiceControlPanel: View {
         }
         .onAppear { speech.onFinalTranscript = { phrase in onCommand(phrase) } }
         .onDisappear { speech.stop() }
+    }
+}
+
+
+@MainActor
+final class HandTrackingManager: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBufferDelegate {
+    enum Gesture { case pinch, openPalm }
+    @Published var isRunning = false
+    @Published var status = "Hand tracking is off"
+    @Published var normalizedPoint = CGPoint(x: 0.5, y: 0.5)
+    @Published var isPinching = false
+    @Published var gestureSequence = 0
+    @Published var lastGesture: Gesture = .pinch
+    let captureSession = AVCaptureSession()
+    var pinchThreshold: CGFloat = 0.055
+    private let sessionQueue = DispatchQueue(label: "com.thompsons.handtracking.session")
+    private let visionQueue = DispatchQueue(label: "com.thompsons.handtracking.vision", qos: .userInitiated)
+    private var configured = false
+    private var wasPinching = false
+    private var wasOpenPalm = false
+    private let handRequest: VNDetectHumanHandPoseRequest = {
+        let request = VNDetectHumanHandPoseRequest()
+        request.maximumHandCount = 1
+        return request
+    }()
+
+    func start() {
+        guard !isRunning else { return }
+        status = "Requesting camera access…"
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized: configureAndStart()
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
+                Task { @MainActor in
+                    guard let self else { return }
+                    if granted { self.configureAndStart() }
+                    else { self.status = "Camera permission was not granted." }
+                }
+            }
+        case .denied, .restricted: status = "Allow camera access in iPhone Settings to use Hand Control."
+        @unknown default: status = "Camera access is unavailable."
+        }
+    }
+
+    private func configureAndStart() {
+        status = "Starting camera…"
+        sessionQueue.async { [weak self] in
+            guard let self else { return }
+            do {
+                if !self.configured {
+                    self.captureSession.beginConfiguration()
+                    self.captureSession.sessionPreset = .vga640x480
+                    // On iPhone Duo, the virtual front camera automatically follows the display
+                    // hosting the app: outer camera on the outer display, inner camera on the inner display.
+                    let discovery = AVCaptureDevice.DiscoverySession(
+                        deviceTypes: [.builtInWideAngleCamera, .builtInUltraWideCamera],
+                        mediaType: .video,
+                        position: .front
+                    )
+                    guard let camera = discovery.devices.first,
+                          let input = try? AVCaptureDeviceInput(device: camera),
+                          self.captureSession.canAddInput(input) else {
+                        self.captureSession.commitConfiguration()
+                        Task { @MainActor in self.status = "No compatible front-facing camera was found." }
+                        return
+                    }
+                    self.captureSession.addInput(input)
+                    let output = AVCaptureVideoDataOutput()
+                    output.alwaysDiscardsLateVideoFrames = true
+                    output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
+                    output.setSampleBufferDelegate(self, queue: self.visionQueue)
+                    guard self.captureSession.canAddOutput(output) else {
+                        self.captureSession.commitConfiguration()
+                        Task { @MainActor in self.status = "Could not configure camera frames." }
+                        return
+                    }
+                    self.captureSession.addOutput(output)
+                    self.captureSession.commitConfiguration()
+                    self.configured = true
+                }
+                self.captureSession.startRunning()
+                Task { @MainActor in
+                    self.isRunning = true
+                    self.status = "Tracking your index finger. Pinch to select; show an open palm to return home."
+                }
+            }
+        }
+    }
+
+    func stop() {
+        sessionQueue.async { [weak self] in self?.captureSession.stopRunning() }
+        isRunning = false
+        isPinching = false
+        wasPinching = false
+        wasOpenPalm = false
+        status = "Hand tracking is off"
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        do {
+            try VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: .up).perform([handRequest])
+            guard let observation = handRequest.results?.first,
+                  let index = try? observation.recognizedPoint(.indexTip),
+                  let thumb = try? observation.recognizedPoint(.thumbTip),
+                  let wrist = try? observation.recognizedPoint(.wrist),
+                  index.confidence > 0.25, thumb.confidence > 0.25 else { return }
+            let distance = hypot(index.location.x - thumb.location.x, index.location.y - thumb.location.y)
+            let pinched = distance < pinchThreshold
+            let pointer = CGPoint(x: 1 - index.location.x, y: 1 - index.location.y)
+            let fingerNames: [VNHumanHandPoseObservation.JointName] = [.indexTip, .middleTip, .ringTip, .littleTip]
+            let extended = fingerNames.filter { name in
+                guard let tip = try? observation.recognizedPoint(name), tip.confidence > 0.25 else { return false }
+                return tip.location.y > wrist.location.y + 0.12
+            }.count
+            let openPalm = extended >= 4
+            Task { @MainActor in
+                self.normalizedPoint = pointer
+                self.isPinching = pinched
+                if pinched && !self.wasPinching {
+                    self.lastGesture = .pinch
+                    self.gestureSequence += 1
+                }
+                if openPalm && !self.wasOpenPalm {
+                    self.lastGesture = .openPalm
+                    self.gestureSequence += 1
+                }
+                self.wasPinching = pinched
+                self.wasOpenPalm = openPalm
+            }
+        } catch { }
+    }
+}
+
+private final class HandCameraPreviewView: UIView {
+    override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
+    var previewLayer: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
+}
+
+struct HandCameraPreview: UIViewRepresentable {
+    let session: AVCaptureSession
+    func makeUIView(context: Context) -> HandCameraPreviewView {
+        let view = HandCameraPreviewView()
+        view.previewLayer.session = session
+        view.previewLayer.videoGravity = .resizeAspectFill
+        return view
+    }
+    func updateUIView(_ uiView: HandCameraPreviewView, context: Context) {
+        if uiView.previewLayer.session !== session { uiView.previewLayer.session = session }
+    }
+}
+
+struct HandControlPanel: View {
+    @ObservedObject var tracker: HandTrackingManager
+    @AppStorage("thompsonsHandPinchSensitivity") private var sensitivity = 0.055
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                VStack(spacing: 10) {
+                    ZStack(alignment: .topTrailing) {
+                        HandCameraPreview(session: tracker.captureSession)
+                            .frame(height: 230).clipShape(RoundedRectangle(cornerRadius: 18))
+                        Label(tracker.isRunning ? "CAMERA ACTIVE" : "CAMERA OFF", systemImage: "circle.fill")
+                            .font(.system(size: 9, weight: .bold)).padding(9)
+                            .background(.black.opacity(0.62), in: Capsule()).padding(10)
+                    }
+                    Text("Hand Control").font(.title2.bold())
+                    Text(tracker.status).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    Button {
+                        if tracker.isRunning { tracker.stop() } else { tracker.start() }
+                    } label: {
+                        Label(tracker.isRunning ? "Stop hand tracking" : "Start hand tracking", systemImage: tracker.isRunning ? "stop.fill" : "hand.point.up.left.fill")
+                            .font(.headline).frame(maxWidth: .infinity).padding()
+                            .background(tracker.isRunning ? Color.red.opacity(0.16) : Color.accentColor, in: RoundedRectangle(cornerRadius: 14))
+                            .foregroundStyle(tracker.isRunning ? .red : .white)
+                    }.buttonStyle(.plain)
+                }.padding(16).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 22))
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack { Text("Pinch sensitivity").font(.headline); Spacer(); Text("\(Int(sensitivity * 1000))").monospacedDigit().foregroundStyle(.secondary) }
+                    Slider(value: $sensitivity, in: 0.035...0.10, step: 0.005)
+                        .onChange(of: sensitivity) { _, value in tracker.pinchThreshold = CGFloat(value) }
+                    Text("Move your index finger to move the pointer. Touch thumb and index finger together to select a desktop app. Hold the pinch to grab; release to drop. An open palm returns to the desktop.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }.padding(16).frame(maxWidth: .infinity, alignment: .leading).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
+                Label("Camera stays off until you press Start.", systemImage: "hand.raised.fill")
+                    .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            }.padding()
+        }
+        .onAppear { tracker.pinchThreshold = CGFloat(sensitivity) }
+        .onDisappear { tracker.stop() }
     }
 }
 
