@@ -20,6 +20,7 @@ struct ThompsonsOSApp: App {
     }
 }
 
+// Keep home navigation adaptive to the available safe-area geometry across iPhone Duo poses.
 struct DesktopView: View {
     @AppStorage("thompsonsWallpaper") private var wallpaper = "Aurora Peaks"
     @AppStorage("thompsonsTheme") private var theme = "Aurora Glass"
