@@ -2,6 +2,10 @@ name: Deploy Thompsons OS AI Worker
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - 'backend/**'
+      - '.github/workflows/deploy-cloudflare.yml'
 
 jobs:
   deploy:
