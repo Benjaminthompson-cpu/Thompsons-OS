@@ -67,9 +67,24 @@ export default {
       if (!upstream.ok) {
         return json({ error: result.error?.message || `OpenAI returned HTTP ${upstream.status}.` }, 502);
       }
-      const reply = typeof result.output_text === "string" ? result.output_text : "";
-      if (!reply) return json({ error: "The AI service returned an empty answer. Please try again." }, 502);
-      return json({ reply });
+      const replyText = typeof result.output_text === "string" ? result.output_text : "";
+      if (!replyText) return json({ error: "The AI service returned an empty answer. Please try again." }, 502);
+      const citations = [];
+      for (const item of (result.output || [])) {
+        if (item.type !== "message") continue;
+        for (const part of (item.content || [])) {
+          for (const annotation of (part.annotations || [])) {
+            if (annotation.type === "url_citation" && annotation.url) {
+              citations.push({ title: annotation.title || annotation.url, url: annotation.url });
+            }
+          }
+        }
+      }
+      const uniqueCitations = [...new Map(citations.map(source => [source.url, source])).values()];
+      const sourceText = uniqueCitations.length
+        ? "\n\nSources:\n" + uniqueCitations.slice(0, 8).map(source => "- " + source.title + ": " + source.url).join("\n")
+        : "";
+      return json({ reply: replyText + sourceText });
     } catch {
       return json({ error: "The AI service could not be reached. Please try again shortly." }, 502);
     }
