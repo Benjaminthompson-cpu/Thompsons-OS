@@ -6,6 +6,7 @@ import UIKit
 import Vision
 import Speech
 import AVFoundation
+import Security
 
 @main
 struct ThompsonsOSApp: App {
@@ -47,6 +48,7 @@ struct DesktopView: View {
     @StateObject private var handTracking = HandTrackingManager()
     @AppStorage("thompsonsAppOrder") private var savedAppOrder = ""
     @AppStorage("thompsonsBrowserRequest") private var browserRequest = ""
+    @AppStorage("thompsonsAgentVoiceRequest") private var agentVoiceRequest = ""
     private let apps = ["Files", "Browser", "YouTube", "Flixed", "Gallery", "AI Agent", "Store", "Widgets", "Personalisation", "Voice Control", "Hand Control", "Settings", "Terminal", "About"]
     private let wallpapers = ["Aurora Peaks", "Deep Space", "Sakura Garden", "Emerald Coast", "Golden Dunes", "Glacier Blue", "Midnight City", "Autumn Forest", "Crimson Nebula", "Moonlit Lake"]
     private var orderedApps: [String] {
@@ -436,7 +438,12 @@ struct DesktopView: View {
     }
     private func handleVoiceCommand(_ raw: String) {
         let command = raw.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-        if command.hasPrefix("search web for ") || command.hasPrefix("search for ") || command.hasPrefix("look up ") || command.hasPrefix("find online ") || command.hasPrefix("find a stream for ") || command.hasPrefix("where can i watch ") {
+        if command.hasPrefix("ask ai agent ") {
+            agentVoiceRequest = String(raw.dropFirst("ask ai agent ".count))
+            open("AI Agent")
+        } else if command == "open ai agent" {
+            open("AI Agent")
+        } else if command.hasPrefix("search web for ") || command.hasPrefix("search for ") || command.hasPrefix("look up ") || command.hasPrefix("find online ") || command.hasPrefix("find a stream for ") || command.hasPrefix("where can i watch ") {
             let prefixes = ["search web for ", "search for ", "look up ", "find online ", "find a stream for ", "where can i watch "]
             var query = command
             if let prefix = prefixes.first(where: { query.hasPrefix($0) }) { query = String(query.dropFirst(prefix.count)) }
@@ -872,41 +879,77 @@ final class VoiceCommandRecognizer: ObservableObject {
     deinit { audioEngine.stop(); task?.cancel() }
 }
 
+final class AIAgentTokenStore {
+    static let shared = AIAgentTokenStore()
+    private let service = "com.thompsons.os.ai-agent"
+    private let account = "backend-bearer-token"
+    func read() -> String {
+        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account, kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data, let value = String(data: data, encoding: .utf8) else { return "" }
+        return value
+    }
+    func save(_ value: String) {
+        let key: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
+        SecItemDelete(key as CFDictionary)
+        guard !value.isEmpty else { return }
+        var item = key
+        item[kSecValueData as String] = Data(value.utf8)
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        SecItemAdd(item as CFDictionary, nil)
+    }
+}
+
 struct AIAgentPanel: View {
     let onCommand: (String) -> Void
+    @AppStorage("thompsonsAIEndpoint") private var endpoint = ""
+    @AppStorage("thompsonsAgentVoiceRequest") private var voiceRequest = ""
+    @State private var accessToken = ""
     @State private var prompt = ""
+    @State private var isSending = false
+    @State private var connectionMessage = "Backend not connected"
     @State private var messages: [(String, Bool)] = [
-        ("Hi! I'm Thompsons AI Agent. I run locally using built-in commands, so there's no API key, subscription or usage fee. Try asking me to open an app, show notifications, open quick settings, go home, or lock the vault.", false)
+        ("Hi! I'm Thompsons AI Agent. Connect your private backend below to enable AI answers and live web research. Your OpenAI key stays on the server, not in this app.", false)
     ]
-
-    private let suggestions = ["Search web for technology news", "Find a stream for live BBC News", "Where can I watch a film", "Open Files", "Open YouTube", "Show notifications", "Open quick settings", "Go home", "Lock vault"]
-
-    private func reply(for text: String) -> String {
-        let value = text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-        if value.hasPrefix("search ") || value.hasPrefix("look up ") || value.hasPrefix("find online ") || value.hasPrefix("where can i watch ") || value.hasPrefix("find a stream for ") { return "I'll search the web in Thompsons OS Browser, prioritising official streaming sources." }
-        if value.contains("open ") {
-            let app = value.replacingOccurrences(of: "please ", with: "").components(separatedBy: "open ").last ?? ""
-            let known = ["files", "browser", "youtube", "flixed", "gallery", "store", "widgets", "personalisation", "voice control", "hand control", "settings", "terminal", "about", "ai agent"]
-            if known.contains(where: { app.contains($0) }) { return "Okay — I'll open the requested app." }
-        }
-        if value.contains("notification") { return "Opening the Thompsons OS notification centre." }
-        if value.contains("quick setting") || value.contains("quick panel") { return "Opening quick settings." }
-        if value.contains("lock") && (value.contains("vault") || value.contains("screen")) { return "Locking the Thompsons OS vault." }
-        if value.contains("home") || value.contains("desktop") { return "Returning to the desktop." }
-        if value.contains("minimi") { return "Minimising the current app." }
-        if value.contains("maximi") || value.contains("restore window") { return "Changing the current window size." }
-        if value.contains("close") { return "Closing the current app." }
-        if value.contains("hand tracking") || value.contains("hand control") { return "Starting or stopping Hand Control. Say “Start hand tracking” or “Stop hand tracking”." }
-        return "I can currently run built-in Thompsons OS commands, not answer open-ended questions like a cloud AI. Try: search the web, find official film or live-TV streaming options, open an app, show notifications, quick settings, go home, minimise, maximise, close, lock vault, or start/stop hand tracking. More local skills can be added later."
-    }
+    private let suggestions = ["Research today's technology news", "Find legal ways to watch live BBC News", "Where can I stream a film?", "Explain how hand tracking works", "Open Files", "Show notifications"]
 
     private func send(_ value: String) {
         let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
+        guard !text.isEmpty, !isSending else { return }
         messages.append((text, true))
-        messages.append((reply(for: text), false))
-        onCommand(text)
         prompt = ""
+        onCommand(text)
+        let cleanEndpoint = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanToken = accessToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: cleanEndpoint), url.scheme == "https", !cleanToken.isEmpty else {
+            messages.append(("Add your HTTPS backend URL and private app access token below. Local OS commands are still passed to Thompsons OS.", false))
+            return
+        }
+        isSending = true
+        Task {
+            do {
+                var request = URLRequest(url: url)
+                request.httpMethod = "POST"
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                request.setValue("Bearer \(cleanToken)", forHTTPHeaderField: "Authorization")
+                request.timeoutInterval = 90
+                request.httpBody = try JSONSerialization.data(withJSONObject: ["message": text])
+                let (data, response) = try await URLSession.shared.data(for: request)
+                guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+                let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+                if http.statusCode == 200, let answer = object?["reply"] as? String {
+                    messages.append((answer, false))
+                    connectionMessage = "Connected · AI and web research ready"
+                } else {
+                    messages.append((object?["error"] as? String) ?? "The backend returned HTTP \(http.statusCode).")
+                    connectionMessage = "Backend request failed"
+                }
+            } catch {
+                messages.append(("I couldn't reach the backend. Check the HTTPS URL, access token and internet connection. Details: \(error.localizedDescription)", false))
+                connectionMessage = "Connection failed"
+            }
+            isSending = false
+        }
     }
 
     var body: some View {
@@ -915,31 +958,40 @@ struct AIAgentPanel: View {
                 Image(systemName: "sparkles").font(.system(size: 25, weight: .semibold)).foregroundStyle(.tint)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Thompsons AI Agent").font(.headline)
-                    Text("FREE · ON-DEVICE COMMAND MODE").font(.system(size: 9, weight: .bold, design: .rounded)).tracking(1).foregroundStyle(.secondary)
+                    Text(connectionMessage.uppercased()).font(.system(size: 8, weight: .bold, design: .rounded)).tracking(0.7).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Image(systemName: "checkmark.shield.fill").foregroundStyle(.green)
+                Image(systemName: "lock.shield.fill").foregroundStyle(.green)
             }.padding(16)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("PRIVATE BACKEND").font(.caption.weight(.bold)).tracking(1).foregroundStyle(.secondary)
+                TextField("https://your-worker.workers.dev", text: $endpoint).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).padding(10).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
+                SecureField("Private app access token", text: $accessToken).textInputAutocapitalization(.never).autocorrectionDisabled().padding(10).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
+                Button {
+                    endpoint = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+                    AIAgentTokenStore.shared.save(accessToken.trimmingCharacters(in: .whitespacesAndNewlines))
+                    connectionMessage = endpoint.isEmpty || accessToken.isEmpty ? "Backend details needed" : "Connection details saved on this device"
+                } label: {
+                    Label("Save connection securely", systemImage: "lock.fill").font(.caption.weight(.semibold)).frame(maxWidth: .infinity).padding(10).background(.tint.opacity(0.18), in: RoundedRectangle(cornerRadius: 10))
+                }.buttonStyle(.plain)
+                Text("The app token is stored in iPhone Keychain. Your OpenAI API key belongs only in the backend's encrypted secret settings.").font(.caption2).foregroundStyle(.secondary)
+            }.padding(.horizontal, 14).padding(.bottom, 10)
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(messages.indices, id: \.self) { index in
                         HStack {
                             if messages[index].1 { Spacer(minLength: 36) }
-                            Text(messages[index].0).font(.subheadline).padding(12)
-                                .foregroundStyle(messages[index].1 ? Color.white : Color.primary)
-                                .background(messages[index].1 ? Color.accentColor : Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 15))
+                            Text(messages[index].0).font(.subheadline).padding(12).foregroundStyle(messages[index].1 ? Color.white : Color.primary).background(messages[index].1 ? Color.accentColor : Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 15))
                             if !messages[index].1 { Spacer(minLength: 28) }
                         }
                     }
+                    if isSending { HStack(spacing: 8) { ProgressView(); Text("Thinking and researching…").font(.caption).foregroundStyle(.secondary) } }
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("TRY A COMMAND").font(.caption.weight(.bold)).tracking(1).foregroundStyle(.secondary)
+                        Text("TRY ASKING").font(.caption.weight(.bold)).tracking(1).foregroundStyle(.secondary)
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
                             ForEach(suggestions, id: \.self) { item in
-                                Button(item) { send(item) }.font(.caption.weight(.medium))
-                                    .frame(maxWidth: .infinity).padding(10)
-                                    .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 11))
-                                    .buttonStyle(.plain)
+                                Button(item) { send(item) }.font(.caption.weight(.medium)).frame(maxWidth: .infinity).padding(10).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 11)).buttonStyle(.plain)
                             }
                         }
                     }.padding(.top, 8)
@@ -947,16 +999,16 @@ struct AIAgentPanel: View {
             }
             Divider()
             HStack(spacing: 9) {
-                TextField("Ask Thompsons OS to do something…", text: $prompt, axis: .vertical)
-                    .lineLimit(1...3).textFieldStyle(.plain)
-                    .padding(11).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 13))
-                    .onSubmit { send(prompt) }
-                Button { send(prompt) } label: {
-                    Image(systemName: "arrow.up.circle.fill").font(.system(size: 30)).foregroundStyle(.tint)
-                }.disabled(prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                TextField("Ask anything or give an OS command…", text: $prompt, axis: .vertical).lineLimit(1...3).textFieldStyle(.plain).padding(11).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 13)).onSubmit { send(prompt) }
+                Button { send(prompt) } label: { Image(systemName: "arrow.up.circle.fill").font(.system(size: 30)).foregroundStyle(.tint) }.disabled(prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSending)
             }.padding(12)
-            Text("No cloud AI is connected. Commands run through Thompsons OS's built-in controls; iOS permissions still apply.")
-                .font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 16).padding(.bottom, 10)
+            Text("AI and web search use your OpenAI API billing. Streaming help prioritises official services; availability and regional rights can change.").font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 16).padding(.bottom, 10)
+        }
+        .onAppear { accessToken = AIAgentTokenStore.shared.read() }
+        .onChange(of: voiceRequest) { _, value in
+            guard !value.isEmpty else { return }
+            voiceRequest = ""
+            send(value)
         }
     }
 }
@@ -964,7 +1016,7 @@ struct AIAgentPanel: View {
 struct VoiceControlPanel: View {
     let onCommand: (String) -> Void
     @StateObject private var speech = VoiceCommandRecognizer()
-    private let examples = ["Open AI Agent", "Ask AI Agent to open Files", "Open Files", "Open YouTube", "Open Hand Control", "Start hand tracking", "Stop hand tracking", "Restore window", "Maximise window", "Go home", "Show notifications", "Lock vault", "Close app"]
+    private let examples = ["Open AI Agent", "Ask AI Agent to research technology news", "Ask AI Agent to find legal live TV options", "Ask AI Agent to open Files", "Open Files", "Open YouTube", "Open Hand Control", "Start hand tracking", "Stop hand tracking", "Restore window", "Maximise window", "Go home", "Show notifications", "Lock vault", "Close app"]
     var body: some View {
         ScrollView {
             VStack(spacing: 18) {
