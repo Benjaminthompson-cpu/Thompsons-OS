@@ -219,7 +219,7 @@ final class PersonalAIModel: ObservableObject {
         messages = []; proposals = []; fileText = ""
         do { try await PAStorage.shared.saveMessages([]) } catch { status = error.localizedDescription }
     }
-    func confirm(_ proposal: PAProposal) async {
+    fileprivate func confirm(_ proposal: PAProposal) async {
         guard proposals.contains(where: { $0.id == proposal.id }) else { return }
         proposals.removeAll { $0.id == proposal.id }
         do {
@@ -243,7 +243,7 @@ final class PersonalAIModel: ObservableObject {
             }
         } catch { status = error.localizedDescription }
     }
-    func dismiss(_ proposal: PAProposal) { proposals.removeAll { $0.id == proposal.id } }
+    fileprivate func dismiss(_ proposal: PAProposal) { proposals.removeAll { $0.id == proposal.id } }
     func deleteNote(_ id: UUID) async {
         do { try await PAStorage.shared.deleteNote(id: id); notes = await PAStorage.shared.notes() }
         catch { status = error.localizedDescription }

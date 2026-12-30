@@ -23,7 +23,7 @@ struct ThompsonsAIApp: App {
                         .ignoresSafeArea()
                     VStack(spacing: 18) {
                         Image(systemName: "sparkle").font(.system(size: 65, weight: .light)).foregroundStyle(.cyan)
-                        Text("THOMPSONS").font(.caption.monospaced().tracking(7)).foregroundStyle(.secondary)
+                        Text("THOMPSONS").font(.caption.monospaced()).tracking(7).foregroundStyle(.secondary)
                         Text("Personal AI").font(.largeTitle.bold())
                         Text("Your device. Your assistant.").foregroundStyle(.secondary)
                         Text("Private local model · no API fee").font(.caption).padding(10).background(.white.opacity(0.08), in: Capsule())
