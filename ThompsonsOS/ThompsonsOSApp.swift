@@ -33,6 +33,7 @@ struct DesktopView: View {
     @State private var minimizedApps: Set<String> = []
     @State private var windowOffset: CGSize = .zero
     @State private var dragStart: CGSize = .zero
+    @State private var isHandDraggingWindow = false
     @State private var recentApps: [String] = []
     @State private var launcherSearch = ""
     @State private var showAppSwitcher = false
@@ -171,8 +172,29 @@ struct DesktopView: View {
                     showLauncher = false
                     showQuickPanel = false
                     showNotifications = false
-                } else if handTracking.lastGesture == .pinch && selectedApp == nil {
-                    handTap(at: handTracking.normalizedPoint, size: geometry.size, isInnerDisplay: isInnerDisplay)
+                } else if handTracking.lastGesture == .pinch {
+                    if selectedApp == nil {
+                        handTap(at: handTracking.normalizedPoint, size: geometry.size, isInnerDisplay: isInnerDisplay)
+                    } else {
+                        let point = handTracking.normalizedPoint
+                        if !isWindowMaximized && point.y > 0.055 && point.y < 0.19 {
+                            isHandDraggingWindow = true
+                        } else {
+                            activateHandControl(at: point, size: geometry.size)
+                        }
+                    }
+                }
+            }
+            .onChange(of: handTracking.normalizedPoint) { oldPoint, newPoint in
+                guard handTracking.isPinching, isHandDraggingWindow, selectedApp != nil else { return }
+                let dx = (newPoint.x - oldPoint.x) * geometry.size.width
+                let dy = (newPoint.y - oldPoint.y) * geometry.size.height
+                windowOffset = CGSize(width: windowOffset.width + dx, height: windowOffset.height + dy)
+            }
+            .onChange(of: handTracking.isPinching) { _, pinching in
+                if !pinching {
+                    isHandDraggingWindow = false
+                    dragStart = windowOffset
                 }
             }
         }
@@ -290,12 +312,18 @@ struct DesktopView: View {
                 onMinimize: { minimizeApp() },
                 onToggleMaximize: { withAnimation(.spring(response: 0.3)) { isWindowMaximized.toggle() } },
                 onClose: { closeApp() },
-                onVoiceCommand: { handleVoiceCommand($0) }
+                onVoiceCommand: { handleVoiceCommand($0) },
+                onWindowDragChanged: { translation in
+                    guard !isWindowMaximized else { return }
+                    windowOffset = CGSize(width: dragStart.width + translation.width, height: dragStart.height + translation.height)
+                },
+                onWindowDragEnded: { dragStart = windowOffset }
             )
             .frame(
                 width: selectedApp == app && !isWindowMaximized ? geometry.size.width * 0.92 : geometry.size.width,
                 height: selectedApp == app && !isWindowMaximized ? geometry.size.height * 0.84 : geometry.size.height
             )
+            .offset(selectedApp == app && !isWindowMaximized ? windowOffset : .zero)
             .clipShape(RoundedRectangle(cornerRadius: isWindowMaximized ? 0 : 22))
             .background(Color(uiColor: .systemBackground))
             .opacity(selectedApp == app ? 1 : 0)
@@ -449,6 +477,34 @@ struct DesktopView: View {
         }
         if orderedApps.indices.contains(index) { open(orderedApps[index]) }
     }
+    private func activateHandControl(at normalizedPoint: CGPoint, size: CGSize) {
+        guard size.width > 0, size.height > 0 else { return }
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }
+        guard let window = scene?.windows.first(where: \\.isKeyWindow) ?? scene?.windows.first else { return }
+        let localPoint = CGPoint(x: normalizedPoint.x * size.width, y: normalizedPoint.y * size.height)
+        let screenPoint = window.convert(localPoint, to: nil)
+        var matches: [(NSObject, CGFloat)] = []
+        func inspect(_ element: Any) {
+            if let view = element as? UIView {
+                if view.isHidden || view.alpha < 0.01 || !view.isUserInteractionEnabled { return }
+                if view.isAccessibilityElement && view.accessibilityFrame.contains(screenPoint) {
+                    matches.append((view, view.accessibilityFrame.width * view.accessibilityFrame.height))
+                }
+                if let children = view.accessibilityElements {
+                    children.forEach { inspect($0) }
+                }
+                view.subviews.forEach { inspect($0) }
+            } else if let accessible = element as? UIAccessibilityElement {
+                if accessible.accessibilityFrame.contains(screenPoint) { matches.append((accessible, accessible.accessibilityFrame.width * accessible.accessibilityFrame.height)) }
+            }
+        }
+        inspect(window)
+        if let target = matches.sorted(by: { $0.1 < $1.1 }).first?.0 {
+            _ = target.accessibilityActivate()
+            UISelectionFeedbackGenerator().selectionChanged()
+        }
+    }
+
     private func open(_ app: String) {
         if app != "Hand Control" { handTracking.stop() }
         recentApps.removeAll { $0 == app }
@@ -629,6 +685,8 @@ struct AppWindow: View {
     let onToggleMaximize: () -> Void
     let onClose: () -> Void
     let onVoiceCommand: (String) -> Void
+    let onWindowDragChanged: (CGSize) -> Void
+    let onWindowDragEnded: () -> Void
 
     private var appSymbol: String {
         switch name {
@@ -683,6 +741,7 @@ struct AppWindow: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 9)
             .background(.ultraThinMaterial)
+            .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { onWindowDragChanged($0.translation) }.onEnded { _ in onWindowDragEnded() })
 
             Divider()
 
@@ -1039,7 +1098,7 @@ struct HandControlPanel: View {
                     HStack { Text("Pinch sensitivity").font(.headline); Spacer(); Text("\(Int(sensitivity * 1000))").monospacedDigit().foregroundStyle(.secondary) }
                     Slider(value: $sensitivity, in: 0.035...0.10, step: 0.005)
                         .onChange(of: sensitivity) { _, value in tracker.pinchThreshold = CGFloat(value) }
-                    Text("Move your index finger to move the pointer. Touch thumb and index finger together once to select a desktop app. An open palm returns to the desktop. Drag-and-drop and window controls are not supported yet.")
+                    Text("Move your index finger to move the pointer. Pinch and release to activate buttons and controls. Pinch and hold the app title bar to move a restored window. An open palm returns to the desktop.")
                         .font(.caption).foregroundStyle(.secondary)
                 }.padding(16).frame(maxWidth: .infinity, alignment: .leading).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
                 Label("Camera stays off until you press Start.", systemImage: "hand.raised.fill")
