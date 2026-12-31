@@ -1,0 +1,9 @@
+# Experimental Mac Apps in Thompson OS
+
+This branch builds the same `com.thompsons.os` app with Linux Apps, Windows Apps, AI and an optional Tolkara v0.3.2 native Mac Apps launcher. It is not macOS itself. Tolkara's MIT-licensed compatibility layer supports selected ARM64 Mac programs; external JIT and this embedded UI need physical-device validation. The build has no paid API, purchased guest software, Apple macOS framework or separate installed Mac app.
+
+The runtime is process-wide and one guest start per process. Do not open Mac Apps alongside another runtime. Save all work. Tap Mac Apps and choose Prepare Mac Apps on next launch, fully close Thompson OS, select Universal as FlekDeck's JIT launch script, relaunch and tap Mac Apps again. The preparation flag is one-shot; the host still shows its normal lock/desktop before Mac Apps is opened. To use Linux and Windows again, close and restart without the Mac preparation flag; select Madeira's script for Windows. If preparation fails, the runtime is not started; a restart is required. No guest code runs automatically. Only import trusted apps you have a right to run; they execute within the phone app's process, not an independent security sandbox. Use the existing standalone Tolkara test before trying this branch.
+
+The CI produces the optional MIT sample TestGuest executable separately for a real app-launch test. Never treat launcher startup, JIT entitlement flags, or a successful compile as proof that a guest ran. Keep the Linux/Windows corresponding-source archives and the Tolkara source/patch. The previous unified branch remains unchanged until device validation. No upstream contributions are submitted by this integration.
+
+Pinned Tolkara: https://github.com/tolkara/tolkara/tree/55721c1734569bc62e3b8f7544a225646cc7f4d9

@@ -1,8 +1,8 @@
-name: Build unified Thompson OS Linux, Windows and AI
+name: Build unified Thompson OS with experimental Mac Apps
 on:
   workflow_dispatch:
   push:
-    branches: [ experimental/unified-apps ]
+    branches: [ experimental/mac-apps ]
 permissions:
   contents: read
   actions: read
@@ -265,6 +265,16 @@ jobs:
           rustup target add --toolchain stable aarch64-apple-ios
           command -v cargo
           echo "RUSTUP_TOOLCHAIN=stable" >> "$GITHUB_ENV"
+      - name: Build experimental Mac Apps native runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          export HOMEBREW_NO_AUTO_UPDATE=1
+          command -v xcodegen >/dev/null || brew install xcodegen
+          git clone --depth 1 --branch v0.3.2 https://github.com/tolkara/tolkara.git "$RUNNER_TEMP/tolkara"
+          git -C "$RUNNER_TEMP/tolkara" submodule update --init --recursive --checkout
+          bash MacApps/build-runtime.sh "$RUNNER_TEMP/tolkara" "$RUNNER_TEMP/mac-payload" "$GITHUB_WORKSPACE/mac-source"
+          echo "THOMPSONS_MAC_PAYLOAD=$RUNNER_TEMP/mac-payload" >> "$GITHUB_ENV"
       - name: Fetch exact LinuxRunner release source
         shell: bash
         run: |
@@ -275,6 +285,7 @@ jobs:
           python3 LinuxApps/integrate.py "$GITHUB_WORKSPACE" "$RUNNER_TEMP/linuxrunner"
           python3 PersonalAI/integrate-linux.py "$GITHUB_WORKSPACE" "$RUNNER_TEMP/linuxrunner"
           python3 UnifiedApps/integrate-linux.py "$GITHUB_WORKSPACE" "$RUNNER_TEMP/linuxrunner"
+          python3 MacApps/integrate.py "$GITHUB_WORKSPACE" "$RUNNER_TEMP/linuxrunner"
           bash -n "$RUNNER_TEMP/linuxrunner/scripts/build-ipa.sh"
       - name: Prepare existing Thompsons wallpapers
         shell: bash
@@ -309,6 +320,10 @@ jobs:
               assert "LinuxRunnerRootfsSHA256" in p
               root = "Payload/LinuxRunner.app/"
               assert root + "Frameworks/MadeiraRuntime.framework/MadeiraRuntime" in z.namelist()
+              assert root + "Frameworks/TolkaraRuntime.framework/TolkaraRuntime" in z.namelist()
+              assert root + "Frameworks/libAKSupport.dylib" in z.namelist()
+              assert root + "Tolkara-LICENSE.txt" in z.namelist()
+              assert not any("Payload/TolkaraDiagnostics.app/" in n for n in z.namelist())
               assert root + "arm64ec-windows/ntdll.dll" in z.namelist()
               assert root + "arm64ec-windows/xtajit64.dll" in z.namelist()
               assert root + "prefix-template.tar.gz" in z.namelist()
@@ -347,6 +362,19 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ThompsonsOS-Mac-runtime-source-and-test
+          path: mac-source/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: MacApps-build-log
+          path: ${{ runner.temp }}/tolkara-runtime.log
+          if-no-files-found: ignore
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         if: always()
         with:
