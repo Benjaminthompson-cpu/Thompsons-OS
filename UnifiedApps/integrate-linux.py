@@ -96,37 +96,74 @@ s += r'''
         return Unmanaged<UIViewController>.fromOpaque(pointer).takeRetainedValue()
     }
 }
+// Embed the runtime in an ordinary flexible UIKit container. The runtime's
+// hosting controller can report an ideal size based on the guest resolution;
+// never let that intrinsic size determine the width of the host workspace.
+@MainActor private final class ThompsonsWindowsContainer: UIViewController {
+    private let runtime: UIViewController
+    init(runtime: UIViewController) { self.runtime = runtime; super.init(nibName: nil, bundle: nil) }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .systemBackground
+        addChild(runtime)
+        let surface = runtime.view!
+        surface.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(surface)
+        NSLayoutConstraint.activate([
+            surface.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            surface.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            surface.topAnchor.constraint(equalTo: view.topAnchor),
+            surface.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        ])
+        runtime.didMove(toParent: self)
+    }
+}
 private struct ThompsonsWindowsControllerView: UIViewControllerRepresentable {
     let controller: UIViewController
-    func makeUIViewController(context: Context) -> UIViewController { controller }
-    func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
+    func makeUIViewController(context: Context) -> ThompsonsWindowsContainer {
+        ThompsonsWindowsContainer(runtime: controller)
+    }
+    func updateUIViewController(_ uiViewController: ThompsonsWindowsContainer, context: Context) {}
+    func sizeThatFits(_ proposal: ProposedViewSize, uiViewController: ThompsonsWindowsContainer, context: Context) -> CGSize? {
+        guard let width = proposal.width, let height = proposal.height,
+              width.isFinite, height.isFinite else { return nil }
+        return CGSize(width: max(0, width), height: max(0, height))
+    }
 }
 private struct ThompsonsWindowsPanel: View {
     let close: () -> Void
     @State private var controller: UIViewController?
     @State private var problem: String?
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
+        GeometryReader { geometry in
+            VStack(spacing: 0) {
+              HStack {
                 Button {
                     if ThompsonsWindowsBridge.busy() { problem = "Quit the active Windows program before returning to the desktop." }
                     else { close() }
                 } label: { Label("Thompsons OS", systemImage: "chevron.left") }
                 Spacer()
                 Text("Windows Apps").font(.headline)
-            }.padding()
-            Divider()
-            if let problem {
-                Text(problem).font(.caption).foregroundStyle(.red).padding()
+              }.padding().frame(maxWidth: .infinity)
+              Divider()
+              if let problem {
+                  Text(problem).font(.caption).foregroundStyle(.red).padding()
+              }
+              if let controller {
+                  ThompsonsWindowsControllerView(controller: controller)
+                      .frame(maxWidth: .infinity, maxHeight: .infinity)
+              } else if problem == nil {
+                  ProgressView("Preparing Windows runtime…").frame(maxWidth: .infinity, maxHeight: .infinity)
+              } else {
+                  Spacer(minLength: 0)
+              }
             }
-            if let controller {
-                ThompsonsWindowsControllerView(controller: controller)
-            } else if problem == nil {
-                ProgressView("Preparing Windows runtime…").frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                Spacer()
-            }
-        }.task {
+            .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(uiColor: .systemBackground))
+        .task {
             guard controller == nil else { return }
             do { controller = try ThompsonsWindowsBridge.loadController() }
             catch { problem = error.localizedDescription }

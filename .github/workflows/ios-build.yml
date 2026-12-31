@@ -18,7 +18,39 @@ jobs:
       MADEIRA_RUNTIME_REUSE: '1'
     steps:
       - uses: actions/checkout@v4
+      - name: Check whether the previous verified Windows runtime can be reused
+        id: reuse
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=f6e85913c7d5aa53f0557d9a0104304ab8c6dd74
+          # This artifact was built from that exact source tree and expires Jan 2.
+          # Never reuse it for a changed Windows engine, configuration or home UI.
+          ready=false
+          if [ "$(date -u +%s)" -lt 1798873200 ] && git fetch --depth 1 origin "$base"; then
+            if git diff --quiet "$base" HEAD -- WindowsApps UnifiedApps/prepare-madeira.py UnifiedApps/make-payload.py UnifiedApps/ThompsonsWindowsHome.swift; then
+              ready=true
+            fi
+          fi
+          echo "ready=$ready" >> "$GITHUB_OUTPUT"
+      - name: Restore previous compiled Windows payload
+        if: steps.reuse.outputs.ready == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52932889336
+          name: unified-windows-runtime
+          path: unified-intermediate
+      - name: Restore identical Windows corresponding source
+        if: steps.reuse.outputs.ready == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52932889336
+          name: ThompsonsOS-Unified-Windows-corresponding-source
+          path: unified-windows-source
       - uses: actions/checkout@v4
+        if: steps.reuse.outputs.ready != 'true'
         with:
           repository: willfaust/Madeira
           ref: 230497ba900a6f5ca8d2588a76607235aa898e12
@@ -26,9 +58,11 @@ jobs:
           submodules: recursive
           persist-credentials: false
       - id: sdk
+        if: steps.reuse.outputs.ready != 'true'
         working-directory: madeira
         run: bash tools/build/ci-input-key.sh
       - name: Verify exact previous native build SDK and pinned source
+        if: steps.reuse.outputs.ready != 'true'
         shell: bash
         working-directory: madeira
         run: |
@@ -39,24 +73,28 @@ jobs:
           echo "MADEIRA_RUNTIME_SDK=${{ steps.sdk.outputs.key }}" >> "$GITHUB_ENV"
           echo "MADEIRA_PLANNED_IPA=${{ steps.sdk.outputs.ipa }}" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v4
+        if: steps.reuse.outputs.ready != 'true'
         with:
           github-token: ${{ github.token }}
           run-id: 52839294931
           name: native-llvm-f4d1acaa8ca6770ebfa7
           path: madeira/toolchains
       - uses: actions/download-artifact@v4
+        if: steps.reuse.outputs.ready != 'true'
         with:
           github-token: ${{ github.token }}
           run-id: 52839294931
           name: native-fex-f4d1acaa8ca6770ebfa7
           path: madeira/FEX/build-ios
       - uses: actions/download-artifact@v4
+        if: steps.reuse.outputs.ready != 'true'
         with:
           github-token: ${{ github.token }}
           run-id: 52839294931
           name: native-i386-f4d1acaa8ca6770ebfa7
           path: madeira/app/Madeira/i386-windows
       - uses: actions/download-artifact@v4
+        if: steps.reuse.outputs.ready != 'true'
         with:
           github-token: ${{ github.token }}
           run-id: 52839294931
@@ -64,6 +102,7 @@ jobs:
           path: madeira/.runtime-cache
           merge-multiple: true
       - name: Check unified integration anchors before expensive compilation
+        if: steps.reuse.outputs.ready != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -75,6 +114,7 @@ jobs:
           python3 UnifiedApps/integrate-linux.py "$GITHUB_WORKSPACE" "$RUNNER_TEMP/host-fixture"
           bash -n "$RUNNER_TEMP/host-fixture/scripts/build-ipa.sh"
       - name: Prepare native build environment and Windows integration
+        if: steps.reuse.outputs.ready != 'true'
         working-directory: madeira
         shell: bash
         run: |
@@ -87,6 +127,7 @@ jobs:
           python3 "$GITHUB_WORKSPACE/WindowsApps/integrate.py" "$GITHUB_WORKSPACE" "$PWD"
           bash -n tools/build/package-ipa.sh
       - name: Build pinned native libraries and verified Windows assets
+        if: steps.reuse.outputs.ready != 'true'
         working-directory: madeira
         shell: bash
         run: |
@@ -95,6 +136,7 @@ jobs:
           unzip -tq dist/Madeira.ipa
           unzip -q dist/Madeira.ipa -d "$RUNNER_TEMP/madeira-original"
       - name: Validate pinned Windows workspace store assets
+        if: steps.reuse.outputs.ready != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -115,6 +157,7 @@ jobs:
           print("All four official store packages matched their pinned SHA-256 and PE signature.")
           PY
       - name: Build native Windows runtime as an embedded dynamic library
+        if: steps.reuse.outputs.ready != 'true'
         shell: bash
         working-directory: madeira
         run: |
@@ -138,6 +181,7 @@ jobs:
           retention-days: 2
           compression-level: 0
       - name: Prepare Windows corresponding source
+        if: steps.reuse.outputs.ready != 'true'
         working-directory: madeira
         shell: bash
         run: |
