@@ -39,7 +39,7 @@ s = once(s, '        if app == "Linux Apps" { return "terminal.fill" }',
              '        if app == "Linux Apps" { return "terminal.fill" }\n        if app == "Windows Apps" { return "square.grid.2x2.fill" }')
 desktop.write_text(s)
 manager = runner / "app/LinuxRunner/ManagerView.swift"
-s = manager.read_text()
+s = "import Darwin\n" + manager.read_text()
 s = once(s, "    @State private var showLinuxApps = false",
          "    @State private var showLinuxApps = false\n    @State private var showWindowsApps = false\n    @State private var windowsProblem: String?")
 s = once(s, "                    showLinuxApps = true",
@@ -132,6 +132,19 @@ private struct ThompsonsWindowsControllerView: UIViewControllerRepresentable {
     }
 }
 private struct ThompsonsWindowsPanel: View {
+    // iPhone Duo (iPhone19,4) reports an 84pt right safe-area column
+    // when unfolded. Match the bundled Madeira engine's device-specific
+    // full-window behavior at the OUTER presentation boundary, too.
+    private static let fillsDuoWindow: Bool = {
+        if let simulated = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] {
+            return simulated == "iPhone19,4"
+        }
+        var hardware = utsname()
+        guard uname(&hardware) == 0 else { return false }
+        return withUnsafeBytes(of: hardware.machine) { bytes in
+            String(decoding: bytes.prefix(while: { $0 != 0 }), as: UTF8.self) == "iPhone19,4"
+        }
+    }()
     let close: () -> Void
     @State private var controller: UIViewController?
     @State private var problem: String?
@@ -145,7 +158,11 @@ private struct ThompsonsWindowsPanel: View {
                 } label: { Label("Thompsons OS", systemImage: "chevron.left") }
                 Spacer()
                 Text("Windows Apps").font(.headline)
-              }.padding().frame(maxWidth: .infinity)
+              }.padding()
+                  // Keep navigation text clear of the system overlay on the
+                  // unfolded portrait display; the divider and guest fill it.
+                  .padding(.trailing, Self.fillsDuoWindow && geometry.size.width >= 450 && geometry.size.height > geometry.size.width ? 84 : 0)
+                  .frame(maxWidth: .infinity)
               Divider()
               if let problem {
                   Text(problem).font(.caption).foregroundStyle(.red).padding()
@@ -161,6 +178,9 @@ private struct ThompsonsWindowsPanel: View {
             }
             .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
         }
+        // Apply before the flexible frame, so GeometryReader receives the
+        // full window width rather than laying out a safe-area-sized child.
+        .ignoresSafeArea(.container, edges: Self.fillsDuoWindow ? .horizontal : [])
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(uiColor: .systemBackground))
         .task {
