@@ -20,6 +20,18 @@ s += r'''
 static AKHostSceneDelegate *thompsonsMac;
 static UIWindow *thompsonsPreviousWindow;
 
+@interface AKHostSceneDelegate (ThompsonsReturn)
+- (void)thompsonsReturnToHost;
+@end
+@implementation AKHostSceneDelegate (ThompsonsReturn)
+- (void)thompsonsReturnToHost {
+    if (self.sessionUsed) return;
+    self.window.hidden=YES;
+    thompsonsPreviousWindow.hidden=NO;
+    [thompsonsPreviousWindow makeKeyAndVisible];
+}
+@end
+
 __attribute__((visibility("default"),used))
 int thompsons_mac_prepare(void) {
     if (!CanStartApps()) return -1;
@@ -57,13 +69,8 @@ int thompsons_mac_open(void *windowPointer) {
         [host.libraryController loadViewIfNeeded];
         NSMutableArray *items=[host.libraryController.navigationItem.leftBarButtonItems mutableCopy] ?: [NSMutableArray array];
         if (items.count>1) [items removeObjectAtIndex:1];
-        UIBarButtonItem *back=[[UIBarButtonItem alloc] initWithTitle:@"Thompsons OS" image:nil
-           primaryAction:[UIAction actionWithHandler:^(__unused UIAction *action) {
-             if (thompsonsMac.sessionUsed) return;
-             thompsonsMac.window.hidden=YES;
-             thompsonsPreviousWindow.hidden=NO;
-             [thompsonsPreviousWindow makeKeyAndVisible];
-           }] menu:nil];
+        UIBarButtonItem *back=[[UIBarButtonItem alloc] initWithTitle:@"Thompsons OS"
+            style:UIBarButtonItemStylePlain target:host action:@selector(thompsonsReturnToHost)];
         [items insertObject:back atIndex:0];
         host.libraryController.navigationItem.leftBarButtonItems=items;
     }
