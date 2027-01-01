@@ -153,8 +153,8 @@ private struct DashboardHome: View {
             }
         }
         .fullScreenCover(item: $destination) { item in
+            // Let the system browser apply native iPhone safe-area insets.
             SecureStudioBrowser(url: item.url) { destination = nil }
-                .ignoresSafeArea()
         }
     }
 }
