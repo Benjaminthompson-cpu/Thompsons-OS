@@ -1,19 +1,4 @@
-# Thompsons OS for iPhone
+# Thompson Clips iOS monitor
+A standalone native iPhone shell for a private ChatGPT Site dashboard. No site-specific URLs, credentials, private data, source videos, campaign data, trackers or paid dependencies are stored in source or the IPA. On first start paste your studio HTTPS chatgpt.site address. The app saves only the canonical URL locally and opens it inside Apple's SFSafariViewController. Normal website sign-in is required; there is a Safari fallback. The live dashboard and backend automation remain separate and unchanged.
 
-A native SwiftUI concept app inspired by the desktop look and feel of GleamOS.
-
-## What it is
-
-Thompsons OS is an iPhone-native recreation, not a port of Debian/GleamOS. It does not boot Linux, run desktop binaries, or provide a real command-line shell. Files, Browser, Gallery, Settings and Terminal are currently visual starter screens.
-
-## Build
-
-Open `ThompsonsOS.xcodeproj` in Xcode on a Mac, select an iPhone simulator or connected iPhone, then build.
-
-## GitHub Actions
-
-The workflow in `.github/workflows/ios-build.yml` builds an unsigned app and packages it as an IPA artifact. An unsigned IPA is not installable on an iPhone by itself. Installing on a physical iPhone requires Apple code signing and a valid provisioning profile for that device.
-
-## Bundle identifier
-
-`com.thompsons.os`
+Build with `bash build.sh` on macOS with Xcode and iPhone SDK. It creates an unsigned arm64 IPA for iOS 16+. The owner signs and installs through their existing sideload service. There is no Apple paid account requirement for building this unsigned archive. App/device runtime and sign-in must be tested by its installer.
