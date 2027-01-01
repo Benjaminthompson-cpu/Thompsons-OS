@@ -22,6 +22,9 @@ private struct DashboardHome: View {
     @State private var destination: StudioDestination?
     @State private var openedOnLaunch = false
     @State private var editing = false
+    @StateObject private var updates = MonitorUpdates()
+    @State private var shareUpdate = false
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
     private let teal = Color(red: 0.44, green: 0.9, blue: 0.78)
     private let navy = Color(red: 0.04, green: 0.065, blue: 0.12)
@@ -134,6 +137,28 @@ private struct DashboardHome: View {
                             }.padding(18).background(card, in: RoundedRectangle(cornerRadius: 19))
                         }
 
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("App updates").font(.headline)
+                            Text(updates.status).font(.subheadline).foregroundStyle(.secondary)
+                            if let release = updates.available {
+                                Text("New version: \(release.version)").font(.subheadline.weight(.bold)).foregroundStyle(teal)
+                                if let notes = release.notes { Text(notes).font(.footnote).foregroundStyle(.secondary) }
+                                Button {
+                                    Task { await updates.download(); if updates.downloaded != nil { shareUpdate = true } }
+                                } label: { Label("Download verified IPA", systemImage: "arrow.down.circle") }
+                                    .foregroundStyle(teal).disabled(updates.working)
+                            }
+                            if updates.downloaded != nil {
+                                Button { shareUpdate = true } label: { Label("Share or save downloaded IPA", systemImage: "square.and.arrow.up") }.foregroundStyle(teal)
+                            }
+                            Button {
+                                Task { await updates.check(force: true) }
+                            } label: { Label("Check for updates", systemImage: "arrow.clockwise") }
+                            .foregroundStyle(teal).disabled(updates.working)
+                            Text("Checks on launch. FlekDeck signing and installation are manual. App updates never alter the private studio.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }.padding(18).background(card, in: RoundedRectangle(cornerRadius: 19))
+
                         VStack(alignment: .leading, spacing: 7) {
                             Text("Private by design").font(.headline)
                             Text("Sign in through the normal secure website. This app never collects your password, video files or earnings data. Processing continues on the existing cloud studio; your iPhone is just the monitor.")
@@ -144,13 +169,24 @@ private struct DashboardHome: View {
             }.navigationBarHidden(true)
              .preferredColorScheme(.dark)
         }
-        .onAppear {
+        .task {
             guard !openedOnLaunch else { return }
             openedOnLaunch = true
             inputURL = savedURL
-            if autoOpen, let url = studioURL(savedURL) {
-                DispatchQueue.main.async { destination = StudioDestination(url: url) }
+            await updates.check()
+            // If a newer IPA is available, show the update and studio buttons
+            // instead of covering them with the browser.
+            if updates.available == nil, autoOpen, let url = studioURL(savedURL), destination == nil {
+                destination = StudioDestination(url: url)
             }
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active && openedOnLaunch {
+                Task { await updates.check() }
+            }
+        }
+        .sheet(isPresented: $shareUpdate) {
+            if let file = updates.downloaded { UpdateShareSheet(file: file) }
         }
         .fullScreenCover(item: $destination) { item in
             // Let the system browser apply native iPhone safe-area insets.
