@@ -1,0 +1,7 @@
+{
+  "version": "1.1.0",
+  "download_url": "https://raw.githubusercontent.com/Benjaminthompson-cpu/Thompsons-OS/thompson-clips-monitor-ios/updates/ThompsonClips-1.1.0-unsigned.ipa",
+  "sha256": "cf966a300d906b93496da5c513363aeced6cb7925f207d71a89ec1815baa15f4",
+  "size_bytes": 111011,
+  "notes": "Automatic version checks and checksum-verified IPA downloads. Sign and install through FlekDeck."
+}
